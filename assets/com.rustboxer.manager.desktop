@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RustBoxer
+Comment=Multiboxing window manager with opt-in input broadcasting
+Exec=rustboxer
+Icon=com.rustboxer.manager
+Categories=Utility;
+Terminal=false
+StartupNotify=true
