@@ -1,5 +1,6 @@
 //! Daemon main loop and runtime initialization
 
+mod blocklist;
 mod border_update;
 pub(crate) mod broadcast;
 mod cycle_state;

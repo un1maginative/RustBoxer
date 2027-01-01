@@ -1,5 +1,6 @@
 //! Mirrors input between opted-in custom sources while the hold control is down.
 //! Hold control: `hold button 8` or `hold key 133` in ~/.config/rustboxer/hold.conf
+use super::blocklist::is_blocked_title;
 use crate::{common::types::SourceIdentity, config::profile::CustomWindowRule};
 use eframe::egui;
 use std::{
@@ -268,9 +269,9 @@ pub fn start() -> Targets {
     targets
 }
 
-/// Games whose rules forbid input broadcasting (currently EVE Online)
+/// A window whose title cannot be read is treated as blocked
 fn is_blocked(c: &RustConnection, win: u32) -> bool {
-    title(c, win).map_or(true, |t| t == "EVE" || t.starts_with("EVE - "))
+    title(c, win).map_or(true, |t| is_blocked_title(&t))
 }
 
 fn atom(c: &RustConnection, name: &str) -> Res<u32> {
