@@ -15,6 +15,7 @@ use x11rb::{
     connection::Connection,
     protocol::{
         Event,
+        shape::{self, ConnectionExt as _},
         xinput::{self, ConnectionExt as _, XIEventMask},
         xproto::*,
         xtest::ConnectionExt as _,
@@ -161,6 +162,99 @@ pub fn select_targets(
             Some((*win, rule.broadcast_display.clone()))
         })
         .collect()
+}
+
+const INDICATOR_NAME: &str = "RustBoxer broadcast indicator";
+const INDICATOR_TEXT: &[u8] = b"BROADCASTING";
+
+/// Small always-on-top badge that never takes focus or clicks
+struct Indicator {
+    win: u32,
+    gc: u32,
+    shown: bool,
+}
+
+impl Indicator {
+    fn new(c: &RustConnection, screen: &Screen) -> Res<Self> {
+        let (win, gc, font) = (c.generate_id()?, c.generate_id()?, c.generate_id()?);
+        let red = c
+            .alloc_color(screen.default_colormap, 0xc000, 0x1000, 0x1000)?
+            .reply()?
+            .pixel;
+        let aux = CreateWindowAux::new()
+            .background_pixel(red)
+            .override_redirect(1)
+            .event_mask(EventMask::EXPOSURE);
+        c.create_window(
+            0,
+            win,
+            screen.root,
+            16,
+            16,
+            130,
+            28,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &aux,
+        )?
+        .check()?;
+        c.change_property(
+            PropMode::REPLACE,
+            win,
+            AtomEnum::WM_NAME,
+            AtomEnum::STRING,
+            8,
+            INDICATOR_NAME.len() as u32,
+            INDICATOR_NAME.as_bytes(),
+        )?;
+        // An empty input region lets clicks pass through to whatever is underneath
+        c.shape_rectangles(
+            shape::SO::SET,
+            shape::SK::INPUT,
+            ClipOrdering::UNSORTED,
+            win,
+            0,
+            0,
+            &[],
+        )?
+        .check()?;
+        c.open_font(font, b"fixed")?.check()?;
+        let values = CreateGCAux::new()
+            .foreground(screen.white_pixel)
+            .background(red)
+            .font(font);
+        c.create_gc(gc, win, &values)?.check()?;
+        Ok(Self {
+            win,
+            gc,
+            shown: false,
+        })
+    }
+
+    fn draw(&self, c: &RustConnection) -> Res<()> {
+        c.image_text8(self.win, self.gc, 29, 18, INDICATOR_TEXT)?;
+        c.flush()?;
+        Ok(())
+    }
+
+    fn set(&mut self, c: &RustConnection, live: bool) -> Res<()> {
+        if live {
+            // Raise on every event so a newly focused game does not bury it
+            let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+            c.configure_window(self.win, &above)?;
+        }
+        if live != self.shown {
+            if live {
+                c.map_window(self.win)?;
+            } else {
+                c.unmap_window(self.win)?;
+            }
+            self.shown = live;
+        }
+        c.flush()?;
+        Ok(())
+    }
 }
 
 pub fn start() -> Targets {
@@ -336,6 +430,8 @@ fn run(targets: Targets) -> Res<()> {
 
     let mut hold = hold_control();
     let mut live = false;
+    let mut toggle = toggle_mode();
+    let mut indicator = Indicator::new(&c, &c.setup().roots[n])?;
     let mut out = Out {
         nested: HashMap::new(),
     };
@@ -347,6 +443,10 @@ fn run(targets: Targets) -> Res<()> {
             Event::XinputRawKeyRelease(e) => ((false, e.detail as u8), false),
             Event::XinputRawButtonPress(e) => ((true, e.detail as u8), true),
             Event::XinputRawButtonRelease(e) => ((true, e.detail as u8), false),
+            Event::Expose(_) => {
+                indicator.draw(&c)?;
+                continue;
+            }
             _ => continue,
         };
         let repeat = down && down_keys.contains(&ctl);
@@ -360,13 +460,12 @@ fn run(targets: Targets) -> Res<()> {
 
         let mut releases = vec![];
         // ponytail: re-reads a tiny file per input event; watch the file if it ever shows up in profiles
-        let current = hold_control();
-        if current != hold {
-            hold = current;
+        let current = (hold_control(), toggle_mode());
+        if current != (hold, toggle) {
+            (hold, toggle) = current;
             live = false;
             releases = held.drain().collect();
         }
-        let toggle = toggle_mode();
         if ctl == hold {
             // Toggle mode flips on press and ignores the release
             if down || !toggle {
@@ -378,6 +477,7 @@ fn run(targets: Targets) -> Res<()> {
         } else if !down {
             releases.extend(held.remove_entry(&ctl));
         }
+        indicator.set(&c, live)?;
         let press = down && live && ctl != hold;
         if !press && releases.is_empty() {
             continue;
@@ -511,10 +611,28 @@ mod tests {
                 sleep(Duration::from_millis(100));
             }
         };
+        let badge_visible = || {
+            c.query_tree(root)
+                .unwrap()
+                .reply()
+                .unwrap()
+                .children
+                .iter()
+                .any(|&w| {
+                    title(&c, w).is_ok_and(|t| t == INDICATOR_NAME)
+                        && c.get_window_attributes(w)
+                            .unwrap()
+                            .reply()
+                            .is_ok_and(|a| a.map_state == MapState::VIEWABLE)
+                })
+        };
         sleep(Duration::from_millis(300));
+        assert!(!badge_visible());
         tap(BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, 8); // on
+        assert!(badge_visible());
         tap(KEY_PRESS_EVENT, KEY_RELEASE_EVENT, 11);
         tap(BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, 8); // off
+        assert!(!badge_visible());
         tap(KEY_PRESS_EVENT, KEY_RELEASE_EVENT, 12);
         let mut got = vec![];
         while let Some(e) = c.poll_for_event().unwrap() {
