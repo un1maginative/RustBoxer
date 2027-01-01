@@ -3,11 +3,11 @@
 use super::geometry::{Dimensions, Position};
 use serde::{Deserialize, Serialize};
 
-/// Distinguishes first-party EVE clients from user-configured custom sources.
+/// Distinguishes first-party game clients from user-configured custom sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
-    Eve,
+    Legacy,
     Custom,
 }
 
@@ -16,13 +16,13 @@ impl SourceKind {
         matches!(self, Self::Custom)
     }
 
-    pub fn is_eve(self) -> bool {
-        matches!(self, Self::Eve)
+    pub fn is_legacy(self) -> bool {
+        matches!(self, Self::Legacy)
     }
 }
 
 /// A typed source identity. The name remains user-facing, but the kind keeps
-/// same-name EVE characters and custom sources separate.
+/// same-name game characters and custom sources separate.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SourceIdentity {
     pub kind: SourceKind,
@@ -37,31 +37,12 @@ impl SourceIdentity {
         }
     }
 
-    pub fn eve(name: impl Into<String>) -> Self {
-        Self::new(SourceKind::Eve, name)
+    pub fn legacy(name: impl Into<String>) -> Self {
+        Self::new(SourceKind::Legacy, name)
     }
 
     pub fn custom(name: impl Into<String>) -> Self {
         Self::new(SourceKind::Custom, name)
-    }
-}
-
-/// EVE Online window type classification
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EveWindowType {
-    /// Logged-in EVE client with character name
-    LoggedIn(String),
-    /// Logged-out EVE client (character select screen)
-    LoggedOut,
-}
-
-impl EveWindowType {
-    /// Get the character name, or empty string if logged out
-    pub fn character_name(&self) -> &str {
-        match self {
-            EveWindowType::LoggedIn(name) => name,
-            EveWindowType::LoggedOut => "",
-        }
     }
 }
 
@@ -262,36 +243,6 @@ mod tests {
         let state = ThumbnailState::default();
         assert_eq!(state, ThumbnailState::Normal { focused: false });
         assert!(!state.is_focused());
-    }
-
-    #[test]
-    fn test_eve_window_type_logged_in() {
-        let window = EveWindowType::LoggedIn("TestCharacter".to_string());
-        assert_eq!(window.character_name(), "TestCharacter");
-
-        let window2 = EveWindowType::LoggedIn("AnotherChar".to_string());
-        assert_ne!(window, window2);
-    }
-
-    #[test]
-    fn test_eve_window_type_logged_out() {
-        let window = EveWindowType::LoggedOut;
-        assert_eq!(window.character_name(), "");
-
-        let window2 = EveWindowType::LoggedOut;
-        assert_eq!(window, window2);
-    }
-
-    #[test]
-    fn test_eve_window_type_equality() {
-        let logged_in1 = EveWindowType::LoggedIn("Char1".to_string());
-        let logged_in2 = EveWindowType::LoggedIn("Char1".to_string());
-        let logged_in3 = EveWindowType::LoggedIn("Char2".to_string());
-        let logged_out = EveWindowType::LoggedOut;
-
-        assert_eq!(logged_in1, logged_in2);
-        assert_ne!(logged_in1, logged_in3);
-        assert_ne!(logged_in1, logged_out);
     }
 
     #[test]

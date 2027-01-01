@@ -92,7 +92,7 @@ impl<'a> Thumbnail<'a> {
     /// # Arguments
     /// * `ctx` - Application context.
     /// * `character_name` - Live name reported by the source window.
-    /// * `remembered_character_name` - Last known EVE character for a logged-out client.
+    /// * `remembered_character_name` - Last known game character for a logged-out client.
     /// * `src` - Source window ID.
     /// * `font_renderer` - Renderer for shared font resources.
     /// * `position` - Optional initial position (if loaded from config).
@@ -462,55 +462,6 @@ impl<'a> Thumbnail<'a> {
                 }
             },
         }
-        Ok(())
-    }
-
-    /// Called when character name changes (e.g. login detection update).
-    pub fn set_character_name(
-        &mut self,
-        new_name: String,
-        new_settings: Option<crate::common::types::CharacterSettings>,
-        display_config: &DisplayConfig,
-        font_renderer: &FontRenderer,
-    ) -> Result<()> {
-        self.character_name = new_name;
-        if !self.character_name.is_empty() {
-            self.remembered_character_name = Some(self.character_name.clone());
-        }
-
-        // NOTE: Resize must precede update_name because it regenerates the overlay pixmap.
-
-        if let Some(settings) = new_settings {
-            self.reposition(settings.x, settings.y).context(format!(
-                "Failed to reposition after character change to '{}'",
-                self.character_name
-            ))?;
-
-            self.resize(settings.dimensions.width, settings.dimensions.height)
-                .context(format!(
-                    "Failed to resize after character change to '{}'",
-                    self.character_name
-                ))?;
-
-            self.preview_mode = settings.preview_mode;
-        }
-
-        // Force update of name (and implicit repaint if visible)
-        self.renderer
-            .update_name(
-                display_config,
-                self.overlay_identity(display_config),
-                self.dimensions,
-                font_renderer,
-            )
-            .context(format!(
-                "Failed to update name overlay to '{}'",
-                self.character_name
-            ))?;
-
-        self.update(display_config, font_renderer)
-            .context("Failed to repaint after character change")?;
-
         Ok(())
     }
 

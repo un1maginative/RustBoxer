@@ -52,7 +52,6 @@ pub struct ThumbnailRenderer<'a> {
 
     // === Borrowed Dependencies (private, references to app context) ===
     pub conn: &'a RustConnection,
-    pub atoms: &'a crate::x11::CachedAtoms,
 }
 
 impl<'a> ThumbnailRenderer<'a> {
@@ -421,7 +420,6 @@ impl<'a> ThumbnailRenderer<'a> {
 
             // Borrowed Dependencies
             conn: ctx.conn,
-            atoms: ctx.atoms,
         };
 
         // Success! Disable cleanup guard since Thumbnail's Drop will handle it now
@@ -608,40 +606,6 @@ impl<'a> ThumbnailRenderer<'a> {
             identity.style
         ))?;
         Ok(())
-    }
-
-    /// Updates the text overlay with the character name.
-    pub fn update_name(
-        &self,
-        display_config: &DisplayConfig,
-        identity: OverlayIdentity<'_>,
-        dimensions: Dimensions,
-        font_renderer: &FontRenderer,
-    ) -> Result<()> {
-        // Calculate appropriate border size to preserve the hole
-        // We default to focused=false since this is usually called during initialization or generic updates
-        // However, if we are focused, the next border() call will correct it.
-        let border_size = self
-            .overlay
-            .calculate_border_size(display_config, identity, false);
-
-        // Must clear content area explicitly now
-        self.overlay
-            .clear_content_area(dimensions, border_size)
-            .context(format!(
-                "Failed to clear content area for '{}'",
-                identity.style
-            ))?;
-
-        Self::set_window_title(self.conn, self.atoms, self.window, identity.display)?;
-
-        self.overlay.update_name(
-            display_config,
-            identity,
-            dimensions,
-            border_size,
-            font_renderer,
-        )
     }
 
     /// Composites the text/border overlay on top of the thumbnail content.

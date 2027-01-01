@@ -476,7 +476,7 @@ fn render_size_controls(
             ui.add_space(ITEM_SPACING / 2.0);
 
             ui.label(
-                egui::RichText::new("Default size for newly created character thumbnails")
+                egui::RichText::new("Default size for newly created client thumbnails")
                     .small()
                     .weak(),
             );
@@ -500,27 +500,23 @@ fn render_size_controls(
             ui.horizontal(|ui| {
                 ui.label("Resize:");
 
-                // Use character count in salt to force refresh when characters are added
+                // Client count in the salt refreshes the list when clients are added
                 egui::ComboBox::from_id_salt(format!(
                     "thumbnail_resize_target_{}",
-                    profile.character_thumbnails.len()
+                    profile.custom_windows.len()
                 ))
                 .selected_text(&selected_target)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut selected_target, "---".to_string(), "---");
                     ui.selectable_value(
                         &mut selected_target,
-                        "All Characters".to_string(),
-                        "All Characters",
+                        "All Clients".to_string(),
+                        "All Clients",
                     );
                     ui.separator();
 
-                    // Add individual characters
-                    let mut char_names: Vec<_> =
-                        profile.character_thumbnails.keys().cloned().collect();
-                    char_names.sort();
-                    for char_name in char_names {
-                        ui.selectable_value(&mut selected_target, char_name.clone(), char_name);
+                    for rule in &profile.custom_windows {
+                        ui.selectable_value(&mut selected_target, rule.alias.clone(), &rule.alias);
                     }
                 });
 
@@ -533,22 +529,12 @@ fn render_size_controls(
 
             // If target changed, load new dimensions
             if is_enabled && selected_target != state.last_target {
-                let (width, height) = if selected_target == "All Characters" {
-                    // Use first character's dimensions as baseline, or default
-                    profile
-                        .character_thumbnails
-                        .values()
-                        .next()
-                        .map(|s| (s.dimensions.width, s.dimensions.height))
-                        .unwrap_or((250, 141))
-                } else {
-                    // Get specific character's dimensions
-                    profile
-                        .character_thumbnails
-                        .get(&selected_target)
-                        .map(|s| (s.dimensions.width, s.dimensions.height))
-                        .unwrap_or((250, 141)) // Default fallback if character not found (safeguard)
-                };
+                let (width, height) = profile
+                    .custom_windows
+                    .iter()
+                    .find(|r| selected_target == "All Clients" || r.alias == selected_target)
+                    .map(|r| (r.default_width, r.default_height))
+                    .unwrap_or((250, 141));
 
                 state.current_width = width;
                 state.current_height = height;
@@ -682,18 +668,14 @@ fn render_size_controls(
                         let new_dimensions =
                             Dimensions::new(state.current_width, state.current_height);
 
-                        if selected_target == "All Characters" {
-                            // Show confirmation for "All Characters"
+                        if selected_target == "All Clients" {
+                            // Show confirmation for "All Clients"
                             state.pending_resize_all = Some(new_dimensions);
                             state.show_resize_confirmation = true;
                         } else {
-                            // Apply to single character immediately
-                            if let Some(char_settings) =
-                                profile.character_thumbnails.get_mut(&selected_target)
-                            {
-                                char_settings.dimensions = new_dimensions;
-                                changed = true;
-                            }
+                            // Apply to a single client
+                            changed |=
+                                resize_clients(profile, Some(&selected_target), new_dimensions);
                         }
                     }
                 });
@@ -876,10 +858,10 @@ fn render_resize_confirmation(
             .show(ui.ctx(), |ui| {
                 if let Some(dims) = state.pending_resize_all {
                     ui.label(format!(
-                        "Apply {}×{} size to all {} character thumbnails?",
+                        "Apply {}×{} size to all {} client thumbnails?",
                         dims.width,
                         dims.height,
-                        profile.character_thumbnails.len()
+                        profile.custom_windows.len()
                     ));
                     ui.add_space(ITEM_SPACING);
                     ui.label(
@@ -891,11 +873,7 @@ fn render_resize_confirmation(
 
                     ui.horizontal(|ui| {
                         if ui.button("Yes, Resize All").clicked() {
-                            // Apply to all characters
-                            for char_settings in profile.character_thumbnails.values_mut() {
-                                char_settings.dimensions = dims;
-                            }
-                            changed = true;
+                            changed |= resize_clients(profile, None, dims);
                             state.show_resize_confirmation = false;
                             state.pending_resize_all = None;
                         }
@@ -909,6 +887,22 @@ fn render_resize_confirmation(
             });
     }
 
+    changed
+}
+
+/// Rule sizes take precedence over saved preview sizes, so update both
+fn resize_clients(profile: &mut Profile, target: Option<&str>, dims: Dimensions) -> bool {
+    let mut changed = false;
+    for rule in &mut profile.custom_windows {
+        if target.is_none_or(|t| t == rule.alias) {
+            rule.default_width = dims.width;
+            rule.default_height = dims.height;
+            if let Some(saved) = profile.custom_source_thumbnails.get_mut(&rule.alias) {
+                saved.dimensions = dims;
+            }
+            changed = true;
+        }
+    }
     changed
 }
 

@@ -31,7 +31,7 @@ pub(super) fn source_windows_to_minimize(
                 None => session_state
                     .window_last_character
                     .get(&source_window)
-                    .and_then(|name| display_config.settings_for(SourceKind::Eve, name)),
+                    .and_then(|name| display_config.settings_for(SourceKind::Legacy, name)),
             };
 
             (!settings.is_some_and(|settings| settings.exempt_from_minimize))
@@ -93,8 +93,8 @@ mod tests {
     #[test]
     fn minimization_uses_tracked_windows_when_rendering_is_disabled() {
         let mut cycle_state = CycleState::new(Vec::new());
-        cycle_state.add_window(Some(SourceIdentity::eve("Active")), 1);
-        cycle_state.add_window(Some(SourceIdentity::eve("Other")), 2);
+        cycle_state.add_window(Some(SourceIdentity::legacy("Active")), 1);
+        cycle_state.add_window(Some(SourceIdentity::legacy("Other")), 2);
 
         let display_config = test_display_config();
         let session_state = SessionState::new();
@@ -109,8 +109,8 @@ mod tests {
     #[test]
     fn minimization_uses_typed_settings_for_same_name_sources() {
         let mut cycle_state = CycleState::new(Vec::new());
-        cycle_state.add_window(Some(SourceIdentity::eve("Active")), 1);
-        cycle_state.add_window(Some(SourceIdentity::eve("Shared")), 2);
+        cycle_state.add_window(Some(SourceIdentity::legacy("Active")), 1);
+        cycle_state.add_window(Some(SourceIdentity::legacy("Shared")), 2);
         cycle_state.add_window(Some(SourceIdentity::custom("Shared")), 3);
 
         let mut display_config = test_display_config();
@@ -131,7 +131,7 @@ mod tests {
     #[test]
     fn minimization_uses_remembered_identity_but_keeps_unidentified_windows() {
         let mut cycle_state = CycleState::new(Vec::new());
-        cycle_state.add_window(Some(SourceIdentity::eve("Active")), 1);
+        cycle_state.add_window(Some(SourceIdentity::legacy("Active")), 1);
         cycle_state.add_window(None, 2);
         cycle_state.add_window(None, 3);
 

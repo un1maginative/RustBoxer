@@ -126,7 +126,7 @@ pub fn rebind_ui(ui: &mut egui::Ui) {
     });
 }
 
-/// Only opted-in custom sources; EVE clients are never targets
+/// Only opted-in custom sources; blocklisted games are never targets
 pub fn select_targets(
     sources: &HashMap<u32, Option<SourceIdentity>>,
     rules: &[CustomWindowRule],
@@ -154,7 +154,8 @@ pub fn start() -> Targets {
     targets
 }
 
-fn is_eve(c: &RustConnection, win: u32) -> bool {
+/// Games whose rules forbid input broadcasting (currently EVE Online)
+fn is_blocked(c: &RustConnection, win: u32) -> bool {
     title(c, win).map_or(true, |t| t == "EVE" || t.starts_with("EVE - "))
 }
 
@@ -370,7 +371,7 @@ fn run(targets: Targets) -> Res<()> {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(win, _)| !is_eve(&c, *win))
+            .filter(|(win, _)| !is_blocked(&c, *win))
             .map(|(win, display)| Client {
                 win: *win,
                 display: display.clone(),
@@ -409,7 +410,7 @@ mod tests {
         .unwrap();
         let sources = HashMap::from([
             (1, Some(SourceIdentity::custom("Game"))),
-            (2, Some(SourceIdentity::eve("Game"))),
+            (2, Some(SourceIdentity::legacy("Game"))),
             (3, Some(SourceIdentity::custom("Browser"))),
             (4, None),
         ]);
@@ -447,7 +448,7 @@ mod tests {
     /// Needs a bare X server and no hold.conf (hold = button 8)
     #[test]
     #[ignore]
-    fn mirrors_while_held_and_never_to_eve() {
+    fn mirrors_while_held_and_never_to_blocked() {
         let (c, n) = x11rb::connect(None).unwrap();
         let root = c.setup().roots[n].root;
         let [a, b, eve] = [0, 200, 400].map(|x| {

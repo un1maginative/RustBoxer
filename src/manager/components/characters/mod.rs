@@ -10,21 +10,10 @@ pub struct CharactersState {
     pub(crate) show_add_characters_popup: bool,
     pub(crate) character_selections:
         std::collections::HashMap<crate::config::profile::CycleSlot, bool>,
-    pub(crate) expanded_rows: std::collections::HashMap<String, bool>,
-    pub(crate) cached_overrides: std::collections::HashMap<String, CachedOverrides>,
     pub(crate) selected_cycle_group_index: usize,
     pub(crate) renaming_group_idx: Option<usize>,
     pub(crate) rename_buffer: String,
     pub(crate) rename_error: Option<String>,
-}
-
-#[derive(Debug, Default, Clone)]
-pub struct CachedOverrides {
-    pub(crate) active_border_color: Option<String>,
-    pub(crate) inactive_border_color: Option<String>,
-    pub(crate) active_border_size: Option<u16>,
-    pub(crate) inactive_border_size: Option<u16>,
-    pub(crate) text_color: Option<String>,
 }
 
 impl CharactersState {
@@ -32,8 +21,6 @@ impl CharactersState {
         Self {
             show_add_characters_popup: false,
             character_selections: std::collections::HashMap::new(),
-            expanded_rows: std::collections::HashMap::new(),
-            cached_overrides: std::collections::HashMap::new(),
             selected_cycle_group_index: 0,
             renaming_group_idx: None,
             rename_buffer: String::new(),

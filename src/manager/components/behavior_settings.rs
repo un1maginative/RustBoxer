@@ -2,7 +2,7 @@
 
 use crate::common::constants::manager_ui::*;
 use crate::config::backup::BackupManager;
-use crate::config::profile::{GlobalSettings, LoggedOutUnidentifiedCycleMode, Profile};
+use crate::config::profile::{GlobalSettings, Profile};
 
 use chrono::{DateTime, Local};
 use eframe::egui;
@@ -134,7 +134,7 @@ fn behavior_settings(
     if ui
         .checkbox(
             &mut profile.client_minimize_on_switch,
-            "Minimize EVE clients when switching focus",
+            "Minimize clients when switching focus",
         )
         .changed()
     {
@@ -153,17 +153,14 @@ fn behavior_settings(
             }
         });
     }
-    helper_label(
-        ui,
-        "When clicking a thumbnail, minimize all other EVE clients",
-    );
+    helper_label(ui, "When clicking a thumbnail, minimize all other clients");
     ui.add_space(ITEM_SPACING);
 
     setting_row(
         ui,
         &mut profile.thumbnail_hide_not_focused,
-        "Hide thumbnails when EVE loses focus",
-        "When enabled, thumbnails disappear when no EVE window is focused",
+        "Hide thumbnails when clients lose focus",
+        "When enabled, thumbnails disappear when no client window is focused",
         action,
     );
 
@@ -179,55 +176,9 @@ fn behavior_settings(
         ui,
         &mut profile.hotkey_cycle_reset_index,
         "Reset cycle order when switching groups",
-        "When enabled, cycling through separate groups always starts at the first character",
+        "When enabled, cycling through separate groups always starts at the first client",
         action,
     );
-
-    setting_row(
-        ui,
-        &mut profile.thumbnail_preserve_position_on_swap,
-        "New characters inherit thumbnail position",
-        "New characters inherit thumbnail position from the logged-out character",
-        action,
-    );
-
-    setting_row(
-        ui,
-        &mut profile.hotkey_logged_out_cycle,
-        "Include remembered logged-out clients in cycle hotkeys",
-        "Clients that showed a character earlier in this session stay reachable.",
-        action,
-    );
-
-    setting_row(
-        ui,
-        &mut profile.thumbnail_show_logged_out_character_name,
-        "Show remembered names on logged-out clients",
-        "Display the last character name; this does not enable cycling.",
-        action,
-    );
-
-    let mut append_unidentified = profile.hotkey_logged_out_unidentified_cycle_mode
-        == LoggedOutUnidentifiedCycleMode::AppendToGroups;
-    if ui
-        .checkbox(
-            &mut append_unidentified,
-            "Append unidentified clients to cycle groups",
-        )
-        .changed()
-    {
-        profile.hotkey_logged_out_unidentified_cycle_mode = if append_unidentified {
-            LoggedOutUnidentifiedCycleMode::AppendToGroups
-        } else {
-            LoggedOutUnidentifiedCycleMode::SeparateHotkeys
-        };
-        *action = BehaviorSettingsAction::SettingsChanged;
-    }
-    helper_label(
-        ui,
-        "Include login-screen clients with no remembered character after group entries. Otherwise, use their dedicated hotkeys in Hotkeys.",
-    );
-    ui.add_space(ITEM_SPACING);
 
     ui.horizontal(|ui| {
         ui.label("Thumbnail Snap Distance:");

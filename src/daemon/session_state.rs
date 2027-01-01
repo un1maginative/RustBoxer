@@ -14,7 +14,7 @@ use crate::common::types::{CharacterSettings, Position};
 #[derive(Default)]
 pub struct SessionState {
     /// Window ID → position (session-only, not persisted)
-    /// Used for logged-out windows that show "EVE" without character name
+    /// Used for logged-out windows that show "game" without character name
     /// Window IDs are ephemeral and don't survive X11 server restarts
     pub window_positions: HashMap<Window, Position>,
 
@@ -36,7 +36,7 @@ impl SessionState {
     }
 
     /// Get initial position for a thumbnail
-    /// Priority: character position (from persistent state) > window position (if enabled) > None (use EVE window + offset)
+    /// Priority: character position (from persistent state) > window position (if enabled) > None (use game window + offset)
     /// Window position only used for logged-out windows or if preserve_thumbnail_position_on_swap is enabled
     pub fn get_position(
         &self,
@@ -45,7 +45,7 @@ impl SessionState {
         character_thumbnails: &HashMap<String, CharacterSettings>,
         preserve_position_on_swap: bool,
     ) -> Option<Position> {
-        // If character has a name (not just "EVE"), check character position from config
+        // If character has a name (not just "game"), check character position from config
         if !character_name.is_empty() {
             if let Some(settings) = character_thumbnails.get(character_name) {
                 debug!(character = %character_name, x = settings.x, y = settings.y, "Using saved position for character");
@@ -58,11 +58,11 @@ impl SessionState {
                 return Some(pos);
             }
 
-            // New character with no saved position and no inheritance → return None (use EVE window + offset)
+            // New character with no saved position and no inheritance → return None (use game window + offset)
             return None;
         }
 
-        // Logged-out window ("EVE" title) → use window position from this session
+        // Logged-out window ("game" title) → use window position from this session
         if let Some(&pos) = self.window_positions.get(&window) {
             info!(window = window, position = ?pos, "Using session position for logged-out window");
             Some(pos)
@@ -94,21 +94,6 @@ impl SessionState {
         self.window_positions.remove(&window);
         self.window_last_character.remove(&window);
     }
-
-    /// Update last known character for a window (called on character name change)
-    /// Only tracks non-empty character names (ignores logged-out state)
-    pub fn update_last_character(&mut self, window: Window, character_name: &str) {
-        if !character_name.is_empty() {
-            if let Some(existing) = self.window_last_character.get(&window)
-                && existing == character_name
-            {
-                return;
-            }
-            self.window_last_character
-                .insert(window, character_name.to_string());
-            info!(window = window, character = %character_name, "Tracked last known character for window");
-        }
-    }
 }
 
 #[cfg(test)]
@@ -138,7 +123,7 @@ mod tests {
         };
         let char_positions = HashMap::new();
 
-        // New character "Bob" with window 456 that has position but preserve disabled → should return None (EVE window + offset)
+        // New character "Bob" with window 456 that has position but preserve disabled → should return None (game window + offset)
         let pos = state.get_position("Bob", 456, &char_positions, false);
         assert_eq!(pos, None);
     }
@@ -168,7 +153,7 @@ mod tests {
         };
         let char_positions = HashMap::new();
 
-        // preserve enabled but window 999 has no saved position → None (EVE window + offset)
+        // preserve enabled but window 999 has no saved position → None (game window + offset)
         let pos = state.get_position("Diana", 999, &char_positions, true);
         assert_eq!(pos, None);
     }
@@ -183,7 +168,7 @@ mod tests {
         };
         let char_positions = HashMap::new();
 
-        // Empty character name (logged-out "EVE" window) → use window position (preserve flag doesn't matter for logged-out)
+        // Empty character name (logged-out "game" window) → use window position (preserve flag doesn't matter for logged-out)
         let pos = state.get_position("", 111, &char_positions, false);
         assert_eq!(pos, Some(Position::new(700, 800)));
     }
@@ -193,7 +178,7 @@ mod tests {
         let state = SessionState::new();
         let char_positions = HashMap::new();
 
-        // Logged-out window with no saved position → None (EVE window + offset)
+        // Logged-out window with no saved position → None (game window + offset)
         let pos = state.get_position("", 222, &char_positions, true);
         assert_eq!(pos, None);
     }
@@ -205,12 +190,12 @@ mod tests {
 
         let mut char_positions = HashMap::new();
         char_positions.insert(
-            "Eve".to_string(),
+            "Legacy".to_string(),
             CharacterSettings::new(1100, 1200, 240, 135),
         );
 
         // Character position should take priority even with preserve enabled
-        let pos = state.get_position("Eve", 333, &char_positions, true);
+        let pos = state.get_position("Legacy", 333, &char_positions, true);
         assert_eq!(pos, Some(Position::new(1100, 1200)));
     }
 
@@ -283,20 +268,6 @@ mod tests {
         assert_eq!(
             state.window_positions.get(&999),
             Some(&Position::new(100, 200))
-        );
-    }
-
-    #[test]
-    fn test_update_last_character_refreshes_non_empty_swaps() {
-        let mut state = SessionState::new();
-
-        state.update_last_character(123, "A");
-        state.update_last_character(123, "B");
-        state.update_last_character(123, "");
-
-        assert_eq!(
-            state.window_last_character.get(&123).map(String::as_str),
-            Some("B")
         );
     }
 }

@@ -53,7 +53,7 @@ pub trait HotkeyBackend: Sized {
     /// * `sender` - Channel to send detected hotkey commands to the main loop
     /// * `config` - Hotkey binding configuration
     /// * `device_id` - Optional specific input device to listen on (backend specific)
-    /// * `require_eve_focus` - If true, backend should only trigger when EVE is focused (optimization)
+    /// * `require_client_focus` - If true, backend should only trigger when game is focused (optimization)
     /// * `allowed_windows` - Shared set of allowed active window IDs (tracked clients)
     ///
     /// Returns handles to spawned threads for cleanup on shutdown
@@ -61,7 +61,7 @@ pub trait HotkeyBackend: Sized {
         sender: Sender<TimestampedCommand>,
         config: HotkeyConfiguration,
         device_id: Option<String>,
-        require_eve_focus: bool,
+        require_client_focus: bool,
         allowed_windows: AllowedWindows,
     ) -> Result<Vec<JoinHandle<()>>>;
 

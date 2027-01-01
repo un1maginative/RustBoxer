@@ -5,8 +5,8 @@ use eframe::egui;
 
 fn slot_label(slot: &CycleSlot) -> String {
     match slot {
-        CycleSlot::Eve(name) => name.clone(),
-        CycleSlot::Source(name) => format!("[Source] {}", name),
+        CycleSlot::Legacy(name) => name.clone(),
+        CycleSlot::Source(name) => name.clone(),
     }
 }
 

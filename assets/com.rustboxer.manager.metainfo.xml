@@ -10,7 +10,7 @@
   </developer>
   <description>
     <p>Manage several game clients at once with live window previews, hotkeys and profiles.</p>
-    <p>Input broadcasting is opt-in per source, for games whose rules allow it. EVE Online clients are excluded.</p>
+    <p>Input broadcasting is opt-in per source, for games whose rules allow it. A built-in blocklist covers games that forbid it.</p>
     <p>Based on EVE Preview Manager by h0lylag.</p>
   </description>
   <launchable type="desktop-id">com.rustboxer.manager.desktop</launchable>

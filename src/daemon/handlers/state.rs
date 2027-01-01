@@ -30,7 +30,7 @@ pub fn handle_focus_in(ctx: &mut EventContext, event: FocusInEvent) -> Result<()
     // arrives, leaving current_window permanently set and blocking all future events.
     if let Some(expected) = expected_window
         && event.event != expected
-        && !ctx.eve_clients.contains_key(&event.event)
+        && !ctx.source_clients.contains_key(&event.event)
     {
         debug!(
             focusin_window = event.event,
@@ -45,7 +45,7 @@ pub fn handle_focus_in(ctx: &mut EventContext, event: FocusInEvent) -> Result<()
         .session_state
         .window_last_character
         .get(&event.event)
-        .map(|name| SourceIdentity::eve(name.clone()));
+        .map(|name| SourceIdentity::legacy(name.clone()));
 
     if ctx
         .cycle_state
@@ -57,7 +57,7 @@ pub fn handle_focus_in(ctx: &mut EventContext, event: FocusInEvent) -> Result<()
     restore_focus_visibility(ctx);
 
     sync_focused_borders(
-        ctx.eve_clients,
+        ctx.source_clients,
         ctx.cycle_state,
         ctx.display_config,
         ctx.font_renderer,
@@ -80,7 +80,7 @@ pub fn handle_focus_out(ctx: &mut EventContext, event: FocusOutEvent) -> Result<
 
     if ctx.display_config.hide_when_no_focus {
         let was_active = ctx
-            .eve_clients
+            .source_clients
             .get(&event.event)
             .map(|t| t.state.is_focused())
             .unwrap_or(false);
@@ -100,7 +100,7 @@ pub fn handle_focus_out(ctx: &mut EventContext, event: FocusOutEvent) -> Result<
 }
 
 pub fn handle_net_wm_state(ctx: &mut EventContext, window: Window, atom: Atom) -> Result<()> {
-    if let Some(thumbnail) = ctx.eve_clients.get_mut(&window)
+    if let Some(thumbnail) = ctx.source_clients.get_mut(&window)
         && let Some(mut state) = ctx
             .app_ctx
             .conn
@@ -141,7 +141,7 @@ pub(super) fn restore_focus_visibility(ctx: &mut EventContext) {
 fn reconcile_previews(ctx: &mut EventContext) {
     let blocked = ctx.daemon_config.runtime_hidden
         || (ctx.display_config.hide_when_no_focus && ctx.session_state.focus_hidden);
-    for thumbnail in ctx.eve_clients.values_mut() {
+    for thumbnail in ctx.source_clients.values_mut() {
         if let Err(error) =
             thumbnail.set_visibility_blocked(blocked, ctx.display_config, ctx.font_renderer)
         {

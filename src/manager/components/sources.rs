@@ -726,11 +726,6 @@ impl SourcesTab {
                 if trigger_refresh {
                     match get_running_applications() {
                         Ok(mut apps) => {
-                            // Filter out EVE clients to prevent duplication/confusion
-                            apps.retain(|app| {
-                                !app.title.starts_with("EVE - ") && app.title != "EVE"
-                            });
-
                             // Dedup logic based on class+title
                             apps.dedup_by(|a, b| a.class == b.class && a.title == b.title);
                             self.running_apps = Some(apps);

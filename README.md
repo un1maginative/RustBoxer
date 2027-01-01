@@ -8,14 +8,14 @@ RustBoxer is a fork of [EVE Preview Manager](https://github.com/h0lylag/EVE-Prev
 
 - Floating, draggable previews of client windows
 - Per-client and cycle group hotkeys
-- Profiles with saved characters
+- Profiles with saved clients
 - System tray icon and auto-minimize of inactive windows
-- Custom sources, so other games can be previewed and switched
+- Add any game or application as a source
 - Input broadcasting (keys and mouse buttons) while a hold control is down
 
 ## Input broadcasting
 
-Only use broadcasting in games whose rules allow it. It is off by default, and EVE Online clients are always excluded.
+Only use broadcasting in games whose rules allow it. It is off by default, and games on the built-in blocklist are always excluded.
 
 1. Add each game on the **Custom Sources** tab.
 2. Tick **Input Broadcast** for each one.
@@ -48,12 +48,7 @@ cargo build --locked --release
 ./target/release/rustboxer
 ```
 
-Settings are stored in `~/.config/rustboxer/`. To carry over an existing EVE Preview Manager setup:
-
-```bash
-mkdir -p ~/.config/rustboxer
-cp ~/.config/eve-preview-manager/config.json ~/.config/rustboxer/
-```
+Settings are stored in `~/.config/rustboxer/`.
 
 See [bindings.md](bindings.md) for preview controls and hotkeys.
 

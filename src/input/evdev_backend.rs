@@ -111,10 +111,10 @@ impl HotkeyBackend for EvdevBackend {
         sender: Sender<TimestampedCommand>,
         config: HotkeyConfiguration,
         selected_device_id: Option<String>,
-        require_eve_focus: bool,
+        require_client_focus: bool,
         _allowed_windows: AllowedWindows,
     ) -> Result<Vec<JoinHandle<()>>> {
-        spawn_listener_impl(sender, config, selected_device_id, require_eve_focus)
+        spawn_listener_impl(sender, config, selected_device_id, require_client_focus)
     }
 
     fn is_available() -> bool {
@@ -144,7 +144,7 @@ fn spawn_listener_impl(
     sender: tokio::sync::mpsc::Sender<crate::input::listener::TimestampedCommand>,
     config: HotkeyConfiguration,
     selected_device_id: Option<String>,
-    _require_eve_focus: bool, // Not currently implemented for evdev backend
+    _require_client_focus: bool, // Not currently implemented for evdev backend
 ) -> Result<Vec<thread::JoinHandle<()>>> {
     // We need to detect all devices upfront to support "cross-device" modifiers.
     // For example, a user might hold 'Shift' on their keyboard while pressing a 'Mouse Button'

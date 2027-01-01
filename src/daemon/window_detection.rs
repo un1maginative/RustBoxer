@@ -1,4 +1,4 @@
-//! EVE window detection and thumbnail creation logic
+//! game window detection and thumbnail creation logic
 
 use anyhow::{Context, Result};
 use ipc_channel::ipc::IpcSender;
@@ -14,7 +14,7 @@ use crate::common::types::{Dimensions, Position, SourceIdentity, SourceKind};
 use crate::config::DaemonConfig;
 use crate::config::DisplayConfig;
 use crate::config::profile::CustomWindowRule;
-use crate::x11::{AppContext, get_window_class, is_window_eve, is_window_minimized};
+use crate::x11::{AppContext, get_window_class, is_window_minimized};
 use std::collections::HashMap;
 
 use super::session_state::SessionState;
@@ -28,7 +28,7 @@ fn source_window_position(ctx: &AppContext, window: Window) -> Option<Position> 
         .map(|geom| Position::new(geom.x, geom.y))
 }
 
-/// Identity of a detected EVE client or configured custom source.
+/// Identity of a detected game client or configured custom source.
 #[derive(Debug, Clone)]
 pub struct WindowIdentity {
     pub name: String,
@@ -37,14 +37,6 @@ pub struct WindowIdentity {
 }
 
 impl WindowIdentity {
-    pub fn new_eve(name: String) -> Self {
-        Self {
-            name,
-            kind: SourceKind::Eve,
-            rule: None,
-        }
-    }
-
     pub fn new_custom(name: String, rule: CustomWindowRule) -> Self {
         Self {
             name,
@@ -57,8 +49,8 @@ impl WindowIdentity {
         SourceIdentity::new(self.kind, self.name.clone())
     }
 
-    pub fn is_eve(&self) -> bool {
-        self.kind.is_eve()
+    pub fn is_legacy(&self) -> bool {
+        self.kind.is_legacy()
     }
 
     pub fn is_custom(&self) -> bool {
@@ -105,11 +97,11 @@ fn should_ignore_source_window(ctx: &AppContext, window: Window) -> Result<bool>
         .is_some_and(|class| class.eq_ignore_ascii_case("rustboxer-thumbnail")))
 }
 
-/// Identify a window as either an EVE client or a Custom Source
+/// Identify a window as either a game client or a Custom Source
 pub fn identify_window(
     ctx: &AppContext,
     window: Window,
-    state: &mut SessionState,
+    _state: &mut SessionState,
     custom_rules: &[CustomWindowRule],
 ) -> Result<Option<WindowIdentity>> {
     if should_ignore_source_window(ctx, window)? {
@@ -145,27 +137,6 @@ pub fn identify_window(
             window,
             &ChangeWindowAttributesAux::new().event_mask(event_mask | EventMask::PROPERTY_CHANGE),
         )?;
-    }
-
-    if let Some(eve_window) = is_window_eve(ctx.conn, window, ctx.atoms)? {
-        // A different client can finish setting ownership metadata while we read
-        // the title. Recheck before updating session state or returning an identity.
-        if should_ignore_source_window(ctx, window)? {
-            return Ok(None);
-        }
-
-        let character_name = eve_window.character_name().to_string();
-        debug!(window, character = %character_name, "Confirmed EVE Client");
-        state.update_last_character(window, &character_name);
-
-        ctx.conn.change_window_attributes(
-            window,
-            &ChangeWindowAttributesAux::new().event_mask(
-                EventMask::PROPERTY_CHANGE | EventMask::FOCUS_CHANGE | EventMask::STRUCTURE_NOTIFY,
-            ),
-        )?;
-
-        return Ok(Some(WindowIdentity::new_eve(character_name)));
     }
 
     // Read title and class for custom-rule matching.
@@ -306,7 +277,7 @@ pub fn check_and_create_window<'a>(
     existing_thumbnails: &HashMap<Window, Thumbnail>,
     known_identity: Option<WindowIdentity>,
 ) -> Result<Option<Thumbnail<'a>>> {
-    // Check if window matches EVE or Custom Rule
+    // Check if window matches game or Custom Rule
     let identity = if let Some(id) = known_identity {
         id
     } else {
@@ -328,7 +299,7 @@ pub fn check_and_create_window<'a>(
         }
 
         // IMPORTANT: Register for events on this custom source window!
-        // identify_window does this for EVE clients; custom sources need it here.
+        // identify_window does this for game clients; custom sources need it here.
         // We need:
         // - FOCUS_CHANGE: To detect when it gains/loses focus (for borders)
         // - PROPERTY_CHANGE: To detect name/state changes
@@ -425,11 +396,11 @@ pub fn check_and_create_window<'a>(
         }
     }
 
-    // Cycle state registration is handled by scan_eve_windows at startup and
+    // Cycle state registration is handled by scan_source_windows at startup and
     // process_detected_window for Create, Map, and identity-change events.
     // This function is strictly for determining if we should create a renderable thumbnail.
 
-    let remembered_character_name = if identity.is_eve() {
+    let remembered_character_name = if identity.is_legacy() {
         state.window_last_character.get(&window).cloned()
     } else {
         None
@@ -443,13 +414,13 @@ pub fn check_and_create_window<'a>(
 
     // Get saved position and dimensions
     // Determine which map to query based on identity type
-    let settings_map = if identity.is_eve() {
+    let settings_map = if identity.is_legacy() {
         &daemon_config.character_thumbnails
     } else {
         &daemon_config.custom_source_thumbnails
     };
 
-    let profile_map = if identity.is_eve() {
+    let profile_map = if identity.is_legacy() {
         &daemon_config.profile.character_thumbnails
     } else {
         &daemon_config.profile.custom_source_thumbnails
@@ -496,7 +467,7 @@ pub fn check_and_create_window<'a>(
         let dims = if let Some(rule) = &identity.rule {
             Dimensions::new(rule.default_width, rule.default_height)
         } else if settings.dimensions.width == 0 || settings.dimensions.height == 0 {
-            // Auto-detect EVE default if saved dims are invalid
+            // Auto-detect game default if saved dims are invalid
             let (w, h) = daemon_config
                 .default_thumbnail_size(ctx.screen.width_in_pixels, ctx.screen.height_in_pixels);
             Dimensions::new(w, h)
@@ -521,7 +492,7 @@ pub fn check_and_create_window<'a>(
                 rule.preview_mode.clone().unwrap_or_default(),
             )
         } else {
-            // Auto-detect EVE default
+            // Auto-detect game default
             let (w, h) = daemon_config
                 .default_thumbnail_size(ctx.screen.width_in_pixels, ctx.screen.height_in_pixels);
             (
@@ -568,10 +539,10 @@ pub fn check_and_create_window<'a>(
     Ok(Some(thumbnail))
 }
 
-// Initial scan for existing EVE clients and custom sources to populate thumbnails.
+// Initial scan for existing game clients and custom sources to populate thumbnails.
 use super::cycle_state::CycleState;
 
-pub fn scan_eve_windows<'a>(
+pub fn scan_source_windows<'a>(
     ctx: &AppContext<'a>,
     display_config: &DisplayConfig,
     font_renderer: &crate::daemon::font::FontRenderer,
@@ -580,17 +551,17 @@ pub fn scan_eve_windows<'a>(
     cycle_state: &mut CycleState,
     status_tx: &IpcSender<DaemonMessage>,
 ) -> Result<HashMap<Window, Thumbnail<'a>>> {
-    let mut eve_clients = HashMap::new();
+    let mut source_clients = HashMap::new();
 
     // NOTE: Use _NET_CLIENT_LIST (EWMH) rather than query_tree(root) to get application
     // window IDs. Under reparenting WMs (e.g. KWin), query_tree(root) returns WM frame
     // windows whose properties (WM_CLASS, WM_NAME) don't match app rules, causing custom
-    // sources and EVE clients to go undetected on daemon startup.
+    // sources and game clients to go undetected on daemon startup.
     let windows = crate::x11::get_client_list(ctx.conn, ctx.screen, ctx.atoms)
         .context("Failed to get window list via _NET_CLIENT_LIST")?;
 
     for w in windows {
-        // 1. Identify valid windows (EVE or Custom Source)
+        // 1. Identify valid windows (game or Custom Source)
         // We use identify_window directly so we can track them even if no thumbnail is created
         let identity = match identify_window(ctx, w, state, &daemon_config.profile.custom_windows) {
             Ok(Some(id)) => id,
@@ -613,32 +584,33 @@ pub fn scan_eve_windows<'a>(
             w,
             font_renderer,
             state,
-            &eve_clients,
+            &source_clients,
             Some(identity.clone()),
         ) {
-            Ok(Some(eve)) => {
+            Ok(Some(legacy)) => {
                 // Save initial position and dimensions (important for first-time characters)
                 // Query geometry to get actual position from X11
                 // We handle geometry query errors safely too, just in case
                 let geom_result = ctx
                     .conn
-                    .get_geometry(eve.window())
+                    .get_geometry(legacy.window())
                     .map_err(anyhow::Error::from)
                     .and_then(|cookie| cookie.reply().map_err(anyhow::Error::from));
 
                 match geom_result {
                     Ok(geom) => {
                         // Update the typed runtime settings map (skip logged-out clients with empty name).
-                        let effective_character_name = eve.effective_character_name().to_string();
+                        let effective_character_name =
+                            legacy.effective_character_name().to_string();
                         if !effective_character_name.is_empty() {
                             let settings = crate::common::types::CharacterSettings::new(
                                 geom.x,
                                 geom.y,
-                                eve.dimensions.width,
-                                eve.dimensions.height,
+                                legacy.dimensions.width,
+                                legacy.dimensions.height,
                             );
 
-                            if eve.source_kind().is_custom() {
+                            if legacy.source_kind().is_custom() {
                                 // NOTE: specific check to preserve existing overrides (like preview_mode)
                                 // if they were already loaded from the profile config key.
                                 if let Some(existing) = daemon_config
@@ -670,20 +642,20 @@ pub fn scan_eve_windows<'a>(
                     Err(e) => {
                         tracing::warn!(
                             "Failed to query geometry for new thumbnail window {}: {}",
-                            eve.window(),
+                            legacy.window(),
                             e
                         );
                         // Continue anyway, we just won't update the saved position
                     }
                 }
 
-                eve_clients.insert(w, eve);
+                source_clients.insert(w, legacy);
             }
             Ok(None) => {
-                // NOTE: Even with rendering disabled, new EVE characters and custom sources
+                // NOTE: Even with rendering disabled, new game characters and custom sources
                 // must reach the Manager via PositionsChanged so they appear for configuration.
                 if !display_config.enabled && !identity.name.is_empty() {
-                    let is_new = if identity.is_eve() {
+                    let is_new = if identity.is_legacy() {
                         !daemon_config
                             .character_thumbnails
                             .contains_key(&identity.name)
@@ -716,7 +688,7 @@ pub fn scan_eve_windows<'a>(
                             ww,
                             hh,
                         );
-                        if identity.is_eve() {
+                        if identity.is_legacy() {
                             daemon_config
                                 .character_thumbnails
                                 .insert(identity.name.clone(), settings);
@@ -753,7 +725,7 @@ pub fn scan_eve_windows<'a>(
     ctx.conn
         .flush()
         .context("Failed to flush X11 connection after creating thumbnails")?;
-    Ok(eve_clients)
+    Ok(source_clients)
 }
 
 #[cfg(test)]
@@ -904,7 +876,7 @@ mod tests {
             &mut EventContext {
                 app_ctx: ctx,
                 daemon_config: &mut config,
-                eve_clients: &mut previews,
+                source_clients: &mut previews,
                 session_state: &mut session,
                 cycle_state: &mut cycle,
                 group_drag_state: &mut drag,
@@ -1019,8 +991,8 @@ mod tests {
             with_sources(ctx, |events, rx| {
                 let src = window(ctx, "YouTube", "browser");
                 handle_event(events, create_event(ctx, src)).unwrap();
-                assert_eq!(events.eve_clients.len(), 1);
-                let preview = events.eve_clients[&src].window();
+                assert_eq!(events.source_clients.len(), 1);
+                let preview = events.source_clients[&src].window();
                 let config_before = serde_json::to_value(&*events.daemon_config).unwrap();
                 let sources_before = events.cycle_state.get_active_windows().clone();
                 let positions_before = events.session_state.window_positions.clone();
@@ -1032,7 +1004,7 @@ mod tests {
                     set_title(ctx, preview, "RustBoxer Thumbnail - YouTube renamed");
                     for event in detection_events(ctx, preview) {
                         handle_event(events, event).unwrap();
-                        assert_eq!(events.eve_clients.len(), 1, "preview became a source");
+                        assert_eq!(events.source_clients.len(), 1, "preview became a source");
                     }
                 }
                 assert_eq!(*events.cycle_state.get_active_windows(), sources_before);
@@ -1057,7 +1029,7 @@ mod tests {
             with_sources(ctx, |events, _rx| {
                 let src = window(ctx, "YouTube", "browser");
                 handle_event(events, create_event(ctx, src)).unwrap();
-                let preview = events.eve_clients[&src].window();
+                let preview = events.source_clients[&src].window();
                 let required = EventMask::PROPERTY_CHANGE
                     | EventMask::FOCUS_CHANGE
                     | EventMask::STRUCTURE_NOTIFY;
@@ -1076,8 +1048,8 @@ mod tests {
                             mask.contains(required),
                             "custom source lost subscriptions: {mask:?}"
                         );
-                        assert_eq!(events.eve_clients.len(), 1);
-                        assert_eq!(events.eve_clients[&src].window(), preview);
+                        assert_eq!(events.source_clients.len(), 1);
+                        assert_eq!(events.source_clients[&src].window(), preview);
                     }
                 }
 
@@ -1120,7 +1092,7 @@ mod tests {
             with_sources(ctx, |events, _rx| {
                 let src = window(ctx, "YouTube", "browser");
                 handle_event(events, create_event(ctx, src)).unwrap();
-                let preview = events.eve_clients[&src].window();
+                let preview = events.source_clients[&src].window();
                 let before = ctx
                     .conn
                     .get_window_attributes(preview)
@@ -1240,11 +1212,11 @@ mod tests {
                     let (title, class) = if custom {
                         ("Review source", "browser")
                     } else {
-                        ("EVE - Review", "eve")
+                        ("game - Review", "legacy")
                     };
                     let src = window(ctx, title, class);
                     handle_event(events, create_event(ctx, src)).unwrap();
-                    let thumbnail = events.eve_clients.get_mut(&src).unwrap();
+                    let thumbnail = events.source_clients.get_mut(&src).unwrap();
                     let read_pixels = |window| {
                         let reply = ctx
                             .conn
@@ -1393,7 +1365,7 @@ mod tests {
                             profile
                                 .character_thumbnails
                                 .insert("Review".into(), settings);
-                            ("EVE - Review", "eve")
+                            ("game - Review", "legacy")
                         };
                         let config = DaemonConfig {
                             character_thumbnails: profile.character_thumbnails.clone(),
@@ -1405,7 +1377,7 @@ mod tests {
                         with_config(ctx, config, |events, _| {
                             let src = window(ctx, title, class);
                             handle_event(events, create_event(ctx, src)).unwrap();
-                            let thumbnail = events.eve_clients.get_mut(&src).unwrap();
+                            let thumbnail = events.source_clients.get_mut(&src).unwrap();
                             for focused in [false, true] {
                                 thumbnail
                                     .border(
@@ -1464,12 +1436,12 @@ mod tests {
         with_x11(|ctx| {
             with_sources(ctx, |events, _| {
                 for (title, class, name, custom) in [
-                    ("EVE - Alice", "eve", "Alice", false),
+                    ("game - Alice", "legacy", "Alice", false),
                     ("YouTube", "browser", "YouTube", true),
                 ] {
                     let src = window(ctx, title, class);
                     handle_event(events, create_event(ctx, src)).unwrap();
-                    let thumbnail = events.eve_clients.get_mut(&src).unwrap();
+                    let thumbnail = events.source_clients.get_mut(&src).unwrap();
                     let mut display = events.display_config.clone();
                     for color in [
                         "#€ABC",
@@ -1553,7 +1525,7 @@ mod tests {
         src: Window,
         expected: bool,
     ) {
-        let thumbnail = &events.eve_clients[&src];
+        let thumbnail = &events.source_clients[&src];
         assert_eq!(thumbnail.is_visible(), expected);
         let map_state = ctx
             .conn
@@ -1578,7 +1550,7 @@ mod tests {
         src: Window,
         name: &str,
     ) {
-        set_title(ctx, src, &format!("EVE - {name}"));
+        set_title(ctx, src, &format!("game - {name}"));
         handle_event(events, property_event(src, ctx.atoms.wm_name)).unwrap();
     }
 
@@ -1609,15 +1581,18 @@ mod tests {
                         if focus_hidden {
                             hide_after_focus_loss(events);
                         }
-                        let src = window(ctx, "EVE - Alice", "eve");
+                        let src = window(ctx, "game - Alice", "legacy");
                         handle_event(events, create_event(ctx, src)).unwrap();
                         assert_visible(ctx, events, src, false);
                         swap_character(ctx, events, src, "Bob");
                         assert_visible(ctx, events, src, !focus_hidden && !runtime_hidden);
                         // Logout retains Bob's remembered identity and render override.
-                        set_title(ctx, src, "EVE");
+                        set_title(ctx, src, "game");
                         handle_event(events, property_event(src, ctx.atoms.wm_name)).unwrap();
-                        assert_eq!(events.eve_clients[&src].effective_character_name(), "Bob");
+                        assert_eq!(
+                            events.source_clients[&src].effective_character_name(),
+                            "Bob"
+                        );
                         assert_visible(ctx, events, src, !focus_hidden && !runtime_hidden);
                         swap_character(ctx, events, src, "Alice");
                         assert_visible(ctx, events, src, false);
@@ -1640,7 +1615,7 @@ mod tests {
         use crate::daemon::handlers::state::{hide_after_focus_loss, toggle_previews};
         with_x11(|ctx| {
             with_config(ctx, visibility_config(), |events, _| {
-                let src = window(ctx, "EVE - Bob", "eve");
+                let src = window(ctx, "game - Bob", "legacy");
                 handle_event(events, create_event(ctx, src)).unwrap();
                 focus_in(events, src);
                 toggle_previews(events);
@@ -1666,7 +1641,7 @@ mod tests {
                 assert!(!events.daemon_config.runtime_hidden);
                 assert_visible(ctx, events, src, false);
                 events
-                    .eve_clients
+                    .source_clients
                     .get_mut(&src)
                     .unwrap()
                     .minimized(events.display_config, events.font_renderer)
@@ -1675,7 +1650,7 @@ mod tests {
                 handle_event(events, create_event(ctx, other)).unwrap();
                 focus_in(events, other);
                 assert_visible(ctx, events, src, true);
-                assert!(events.eve_clients[&src].state.is_minimized());
+                assert!(events.source_clients[&src].state.is_minimized());
             })
         });
     }
@@ -1700,7 +1675,7 @@ mod tests {
                     if focus_hidden {
                         hide_after_focus_loss(events);
                     }
-                    for (title, class) in [("EVE - Bob", "eve"), ("Custom Alice", "browser")] {
+                    for (title, class) in [("game - Bob", "legacy"), ("Custom Alice", "browser")] {
                         let src = window(ctx, title, class);
                         for creation in 0..3 {
                             if creation == 2 {
@@ -1715,7 +1690,7 @@ mod tests {
                                     .unwrap()
                                     .check()
                                     .unwrap();
-                                *events.eve_clients = super::scan_eve_windows(
+                                *events.source_clients = super::scan_source_windows(
                                     ctx,
                                     events.display_config,
                                     events.font_renderer,
@@ -1729,7 +1704,7 @@ mod tests {
                                 handle_event(events, create_event(ctx, src)).unwrap();
                             }
                             assert_visible(ctx, events, src, false);
-                            let preview = events.eve_clients[&src].window();
+                            let preview = events.source_clients[&src].window();
                             // The attribute round-trip above ensures all earlier map events are queued.
                             let mut drained = false;
                             for _ in 0..512 {
@@ -1743,7 +1718,7 @@ mod tests {
                                 );
                             }
                             assert!(drained, "event drain exceeded its bound");
-                            events.eve_clients.remove(&src);
+                            events.source_clients.remove(&src);
                         }
                     }
                 });
@@ -1759,7 +1734,7 @@ mod tests {
             config.profile.thumbnail_hide_not_focused = false;
             config.profile.thumbnail_enabled = false;
             with_config(ctx, config, |events, _| {
-                let src = window(ctx, "EVE - Bob", "eve");
+                let src = window(ctx, "game - Bob", "legacy");
                 handle_event(events, create_event(ctx, src)).unwrap();
                 assert_visible(ctx, events, src, true);
                 swap_character(ctx, events, src, "Alice");
@@ -1783,9 +1758,9 @@ mod tests {
                 let mut config = visibility_config();
                 config.runtime_hidden = blocked;
                 with_config(ctx, config, |events, _| {
-                    let src = window(ctx, "EVE - Bob", "eve");
+                    let src = window(ctx, "game - Bob", "legacy");
                     handle_event(events, create_event(ctx, src)).unwrap();
-                    let thumbnail = events.eve_clients.get_mut(&src).unwrap();
+                    let thumbnail = events.source_clients.get_mut(&src).unwrap();
                     ctx.conn
                         .destroy_window(thumbnail.window())
                         .unwrap()
@@ -1816,7 +1791,7 @@ mod tests {
                     let mut config = visibility_config();
                     config.runtime_hidden = runtime_hidden;
                     with_config(ctx, config, |events, _| {
-                        let src = window(ctx, "EVE - Bob", "eve");
+                        let src = window(ctx, "game - Bob", "legacy");
                         if already_tracked {
                             handle_event(events, create_event(ctx, src)).unwrap();
                         }
@@ -1854,14 +1829,14 @@ mod tests {
     fn visibility_unchanged_block_does_not_repaint() {
         with_x11(|ctx| {
             with_config(ctx, visibility_config(), |events, _| {
-                let src = window(ctx, "EVE - Bob", "eve");
+                let src = window(ctx, "game - Bob", "legacy");
                 handle_event(events, create_event(ctx, src)).unwrap();
                 assert_visible(ctx, events, src, true);
                 let before = ctx.conn.get_input_focus().unwrap();
                 let sequence = before.sequence_number();
                 before.reply().unwrap();
                 events
-                    .eve_clients
+                    .source_clients
                     .get_mut(&src)
                     .unwrap()
                     .set_visibility_blocked(false, events.display_config, events.font_renderer)

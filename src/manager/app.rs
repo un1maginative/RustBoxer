@@ -1054,7 +1054,7 @@ mod tests {
             let mut editor = components::characters::CharactersState::new();
             editor.show_add_characters_popup = true;
             editor.character_selections.insert(
-                crate::config::profile::CycleSlot::Eve("Old profile character".into()),
+                crate::config::profile::CycleSlot::Legacy("Old profile character".into()),
                 true,
             );
             editor.renaming_group_idx = Some(0);

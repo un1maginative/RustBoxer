@@ -28,7 +28,7 @@ fn remove_from_group_drag(ctx: &mut EventContext<'_, '_>, source_window: Window)
     if ctx.group_drag_state.anchor() == Some(source_window) {
         match super::input::cancel_group_drag(
             ctx.app_ctx.conn,
-            ctx.eve_clients,
+            ctx.source_clients,
             ctx.group_drag_state,
             Some(source_window),
         ) {
@@ -73,13 +73,13 @@ pub fn handle_damage_notify(
     // Instead, we check the override status for the specific thumbnail below.
 
     if let Some(source_window) = ctx
-        .eve_clients
+        .source_clients
         .iter()
         .find(|(_, thumbnail)| thumbnail.damage() == event.damage)
         .map(|(source_window, _)| *source_window)
     {
         let update_result = ctx
-            .eve_clients
+            .source_clients
             .get_mut(&source_window)
             .expect("damage lookup returned an existing thumbnail")
             .update(ctx.display_config, ctx.font_renderer);
@@ -87,7 +87,7 @@ pub fn handle_damage_notify(
         if let Err(error) = update_result {
             if is_stale_x11_window_error(&error) {
                 let character = ctx
-                    .eve_clients
+                    .source_clients
                     .get(&source_window)
                     .map(|thumbnail| thumbnail.effective_character_name().to_string())
                     .unwrap_or_default();
@@ -103,7 +103,7 @@ pub fn handle_damage_notify(
                 remove_from_group_drag(ctx, source_window);
                 ctx.cycle_state.remove_window(source_window);
                 ctx.session_state.remove_window(source_window);
-                ctx.eve_clients.remove(&source_window);
+                ctx.source_clients.remove(&source_window);
                 return Ok(());
             }
 
@@ -170,7 +170,7 @@ pub fn process_detected_window(
         window,
         ctx.font_renderer,
         ctx.session_state,
-        ctx.eve_clients,
+        ctx.source_clients,
         Some(identity.clone()),
     ) {
         Ok(Some(mut thumbnail)) => {
@@ -194,7 +194,7 @@ pub fn process_detected_window(
 
                         // Update geometry while preserving saved per-source settings such as
                         // preview mode and style overrides.
-                        if identity.is_eve() {
+                        if identity.is_legacy() {
                             upsert_spatial_settings(
                                 &mut ctx.daemon_config.character_thumbnails,
                                 &effective_character_name,
@@ -218,7 +218,7 @@ pub fn process_detected_window(
                         });
 
                         // Only send CharacterDetected if this is a new window (avoid spam from Create+Map)
-                        if !ctx.eve_clients.contains_key(&window) {
+                        if !ctx.source_clients.contains_key(&window) {
                             let _ = ctx.status_tx.send(DaemonMessage::CharacterDetected {
                                 name: effective_character_name,
                                 is_custom: identity.is_custom(),
@@ -283,7 +283,7 @@ pub fn process_detected_window(
                 }
             }
 
-            ctx.eve_clients.insert(window, thumbnail);
+            ctx.source_clients.insert(window, thumbnail);
 
             // Check whether this newly created thumbnail belongs to the active source
             // window. Detection can arrive after activation but before FocusIn.
@@ -299,7 +299,7 @@ pub fn process_detected_window(
             if is_actually_focused {
                 super::state::restore_focus_visibility(ctx);
                 sync_focused_borders(
-                    ctx.eve_clients,
+                    ctx.source_clients,
                     ctx.cycle_state,
                     ctx.display_config,
                     ctx.font_renderer,
@@ -308,7 +308,7 @@ pub fn process_detected_window(
                 );
             } else {
                 // Not focused, just draw inactive border
-                if let Some(thumb) = ctx.eve_clients.get_mut(&window)
+                if let Some(thumb) = ctx.source_clients.get_mut(&window)
                     && let Err(e) = thumb.border(
                         ctx.display_config,
                         false,
@@ -322,10 +322,10 @@ pub fn process_detected_window(
             }
         }
         Ok(None) => {
-            // NOTE: Even with rendering disabled, new EVE characters and custom sources
+            // NOTE: Even with rendering disabled, new game characters and custom sources
             // must reach the Manager via PositionsChanged so they appear for configuration.
             if !ctx.display_config.enabled && !identity.name.is_empty() {
-                let is_new = if identity.is_eve() {
+                let is_new = if identity.is_legacy() {
                     !ctx.daemon_config
                         .character_thumbnails
                         .contains_key(&identity.name)
@@ -364,7 +364,7 @@ pub fn process_detected_window(
                         w,
                         h,
                     );
-                    if identity.is_eve() {
+                    if identity.is_legacy() {
                         ctx.daemon_config
                             .character_thumbnails
                             .insert(identity.name.clone(), settings);
@@ -406,7 +406,7 @@ fn refresh_tracked_window(
 ) -> Result<bool> {
     use crate::x11::{get_active_window, is_window_minimized};
 
-    if !ctx.eve_clients.contains_key(&window) {
+    if !ctx.source_clients.contains_key(&window) {
         return Ok(false);
     }
 
@@ -420,8 +420,8 @@ fn refresh_tracked_window(
 
     let mut position_changed = None;
 
-    if let Some(thumbnail) = ctx.eve_clients.get_mut(&window) {
-        if identity.is_eve() {
+    if let Some(thumbnail) = ctx.source_clients.get_mut(&window) {
+        if identity.is_legacy() {
             thumbnail.sync_remembered_character_name(
                 ctx.session_state
                     .window_last_character
@@ -441,7 +441,7 @@ fn refresh_tracked_window(
 
         let effective_character_name = thumbnail.effective_character_name().to_string();
         if !effective_character_name.is_empty() {
-            let mut settings = if identity.is_eve() {
+            let mut settings = if identity.is_legacy() {
                 ctx.daemon_config
                     .character_thumbnails
                     .get(&effective_character_name)
@@ -484,7 +484,7 @@ fn refresh_tracked_window(
             settings.y = thumbnail.current_position.y;
             settings.dimensions = thumbnail.dimensions;
 
-            let changed = if identity.is_eve() {
+            let changed = if identity.is_legacy() {
                 upsert_spatial_settings(
                     &mut ctx.daemon_config.character_thumbnails,
                     &effective_character_name,
@@ -534,7 +534,7 @@ fn refresh_tracked_window(
     if is_actually_focused {
         super::state::restore_focus_visibility(ctx);
         sync_focused_borders(
-            ctx.eve_clients,
+            ctx.source_clients,
             ctx.cycle_state,
             ctx.display_config,
             ctx.font_renderer,
@@ -542,7 +542,7 @@ fn refresh_tracked_window(
             "tracked window refreshed",
         );
     } else if !is_minimized
-        && let Some(thumb) = ctx.eve_clients.get_mut(&window)
+        && let Some(thumb) = ctx.source_clients.get_mut(&window)
         && let Err(e) = thumb.border(
             ctx.display_config,
             false,
@@ -602,7 +602,7 @@ pub fn handle_destroy_notify(ctx: &mut EventContext, event: DestroyNotifyEvent) 
     let window_to_remove = source_window_for_destroy_event(
         event.window,
         ctx.cycle_state.get_active_windows(),
-        ctx.eve_clients,
+        ctx.source_clients,
     );
 
     if let Some(win) = window_to_remove {
@@ -614,7 +614,7 @@ pub fn handle_destroy_notify(ctx: &mut EventContext, event: DestroyNotifyEvent) 
         remove_from_group_drag(ctx, win);
         ctx.cycle_state.remove_window(win);
         ctx.session_state.remove_window(win);
-        ctx.eve_clients.remove(&win);
+        ctx.source_clients.remove(&win);
     } else {
         debug!(
             window = event.window,
@@ -627,179 +627,13 @@ pub fn handle_destroy_notify(ctx: &mut EventContext, event: DestroyNotifyEvent) 
 /// Handle PropertyNotify for identity changes (WM_NAME or WM_CLASS) to detect late-identifying windows
 pub fn handle_identity_update(ctx: &mut EventContext, window: Window) -> Result<()> {
     use crate::daemon::window_detection::identify_window;
-    use crate::x11::is_window_eve;
 
     // Check if the window is already tracked
-    if ctx.eve_clients.contains_key(&window) {
-        // Window is tracked. Check if it's an EVE window to handle character swaps/renames.
-        if let Some(eve_window) = is_window_eve(ctx.app_ctx.conn, window, ctx.app_ctx.atoms)
-            .context(format!(
-                "Failed to check if window {} is EVE client during property change",
-                window
-            ))?
-        {
-            // It IS an EVE window.
-            // Re-borrow thumbnail mutably
-            let thumbnail = ctx
-                .eve_clients
-                .get_mut(&window)
-                .expect("Checked contains_key");
-            let old_name = thumbnail.character_name.clone();
-            let new_character_name = eve_window.character_name();
+    if ctx.source_clients.contains_key(&window) {
+        // Window is tracked. Check if it's a game window to handle character swaps/renames.
 
-            if !new_character_name.is_empty() {
-                ctx.session_state
-                    .update_last_character(window, new_character_name);
-                thumbnail.sync_remembered_character_name(
-                    ctx.session_state
-                        .window_last_character
-                        .get(&window)
-                        .cloned(),
-                );
-            } else if !old_name.is_empty() {
-                ctx.session_state.update_last_character(window, &old_name);
-                thumbnail.sync_remembered_character_name(
-                    ctx.session_state
-                        .window_last_character
-                        .get(&window)
-                        .cloned(),
-                );
-            }
-
-            // Optimization: If name hasn't changed, we can exit early.
-            if old_name == new_character_name {
-                return Ok(());
-            }
-
-            let geom = ctx
-                .app_ctx
-                .conn
-                .get_geometry(thumbnail.window())
-                .context("Failed to send geometry query during character change")?
-                .reply()
-                .context(format!(
-                    "Failed to get geometry during character change for window {}",
-                    thumbnail.window()
-                ))?;
-            let current_pos = Position::new(geom.x, geom.y);
-
-            ctx.cycle_state
-                .update_character(window, new_character_name.to_string());
-
-            let new_settings = ctx
-                .daemon_config
-                .handle_character_change(
-                    &old_name,
-                    new_character_name,
-                    current_pos,
-                    thumbnail.dimensions.width,
-                    thumbnail.dimensions.height,
-                )
-                .context(format!(
-                    "Failed to handle character change from '{}' to '{}'",
-                    old_name, new_character_name
-                ))?;
-
-            if !new_character_name.is_empty() {
-                let final_settings = if let Some(settings) = new_settings {
-                    Some(settings)
-                } else {
-                    let session_position = ctx
-                        .daemon_config
-                        .profile
-                        .thumbnail_preserve_position_on_swap
-                        .then_some(current_pos);
-                    let source_position = if session_position.is_none()
-                        && !ctx.daemon_config.profile.thumbnail_default_position_enabled
-                    {
-                        let src_geom = ctx
-                            .app_ctx
-                            .conn
-                            .get_geometry(thumbnail.src())
-                            .context("Failed to query source geometry for reset position")?
-                            .reply()
-                            .context("Failed to get source geometry reply for reset position")?;
-                        Some(Position::new(src_geom.x, src_geom.y))
-                    } else {
-                        source_window_position(ctx.app_ctx, thumbnail.src())
-                    };
-                    let default_position = ctx
-                        .daemon_config
-                        .resolve_initial_thumbnail_position(
-                            None,
-                            None,
-                            session_position,
-                            source_position,
-                        )
-                        .expect("session/default/source position should be available");
-                    let settings = crate::common::types::CharacterSettings::new(
-                        default_position.x,
-                        default_position.y,
-                        thumbnail.dimensions.width,
-                        thumbnail.dimensions.height,
-                    );
-
-                    ctx.daemon_config
-                        .character_thumbnails
-                        .insert(new_character_name.to_string(), settings.clone());
-
-                    let _ = ctx.status_tx.send(DaemonMessage::CharacterDetected {
-                        name: new_character_name.to_string(),
-                        is_custom: false,
-                    });
-
-                    let update = ThumbnailSpatialUpdate::new(
-                        SourceIdentity::eve(new_character_name),
-                        Position::new(settings.x, settings.y),
-                        settings.dimensions,
-                    );
-                    let _ = ctx.status_tx.send(DaemonMessage::PositionsChanged {
-                        updates: vec![update],
-                    });
-
-                    Some(settings)
-                };
-
-                if let Some(ref settings) = final_settings {
-                    ctx.session_state
-                        .update_window_position(window, settings.x, settings.y);
-                }
-
-                thumbnail
-                    .set_character_name(
-                        new_character_name.to_string(),
-                        final_settings,
-                        ctx.display_config,
-                        ctx.font_renderer,
-                    )
-                    .context(format!(
-                        "Failed to update thumbnail after character change from '{}'",
-                        old_name
-                    ))?;
-
-                if !thumbnail.state.is_minimized() {
-                    thumbnail
-                        .border(
-                            ctx.display_config,
-                            thumbnail.state.is_focused(),
-                            ctx.cycle_state
-                                .is_skipped(thumbnail.effective_source_identity().as_ref()),
-                            ctx.font_renderer,
-                        )
-                        .context("Failed to restore border after character change")?;
-                }
-            } else {
-                thumbnail
-                    .set_character_name(String::new(), None, ctx.display_config, ctx.font_renderer)
-                    .context(format!(
-                        "Failed to clear thumbnail name after logout from '{}'",
-                        old_name
-                    ))?;
-            }
-        } else {
-            // Tracked, but not valid EVE window (likely Custom Source)
-            // Implicitly ignore property updates for custom sources to prevent re-detection loops
-        }
+        // Tracked, but not valid game window (likely Custom Source)
+        // Implicitly ignore property updates for custom sources to prevent re-detection loops
     } else {
         // Window is NOT tracked. Verify and identify.
         if let Some(identity) = identify_window(
@@ -821,7 +655,7 @@ pub fn handle_identity_update(ctx: &mut EventContext, window: Window) -> Result<
 /// Handle ConfigureNotify events - update cached source dimensions
 #[tracing::instrument(skip(ctx), fields(window = event.window))]
 pub fn handle_configure_notify(ctx: &mut EventContext, event: ConfigureNotifyEvent) -> Result<()> {
-    if let Some(thumbnail) = ctx.eve_clients.get_mut(&event.window) {
+    if let Some(thumbnail) = ctx.source_clients.get_mut(&event.window) {
         // NOTE: This call is effectively a no-op.
         // We stopped caching source dimensions here to fix a race condition where
         // the event loop sees valid dimensions but the X server sees 1x1/unmapped.

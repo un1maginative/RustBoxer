@@ -55,13 +55,8 @@ pub mod mouse {
     pub const BUTTON_RIGHT: u8 = 3;
 }
 
-/// EVE Online window detection constants
-pub mod eve {
-    /// Prefix for EVE client window titles (followed by character name)
-    pub const WINDOW_TITLE_PREFIX: &str = "EVE - ";
-
-    /// Window title for logged-out EVE clients
-    pub const LOGGED_OUT_TITLE: &str = "EVE";
+/// game window detection constants
+pub mod legacy {
 
     /// Display name for logged-out character (shown in logs)
     pub const LOGGED_OUT_DISPLAY_NAME: &str = "login_screen";
@@ -231,7 +226,7 @@ pub mod defaults {
         pub const MINIMIZE_CLIENTS_ON_SWITCH: bool = false;
 
         /// Require a tracked source window to be focused for hotkey activation
-        pub const HOTKEY_REQUIRE_EVE_FOCUS: bool = true;
+        pub const HOTKEY_REQUIRE_CLIENT_FOCUS: bool = true;
 
         /// Hide thumbnails when tracked source windows lose focus
         pub const HIDE_WHEN_NO_FOCUS: bool = false;

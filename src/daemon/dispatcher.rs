@@ -25,7 +25,7 @@ use super::handlers;
 pub(super) struct EventContext<'a, 'b> {
     pub app_ctx: &'b AppContext<'a>,
     pub daemon_config: &'b mut DaemonConfig,
-    pub eve_clients: &'b mut HashMap<Window, Thumbnail<'a>>,
+    pub source_clients: &'b mut HashMap<Window, Thumbnail<'a>>,
     pub session_state: &'b mut SessionState,
     pub cycle_state: &'b mut CycleState,
     pub group_drag_state: &'b mut GroupDragState,
@@ -56,7 +56,7 @@ pub(super) fn handle_event(ctx: &mut EventContext, event: Event) -> Result<()> {
             }
         }
         Event::ReparentNotify(event) => {
-            if let Some(thumbnail) = ctx.eve_clients.get_mut(&event.window) {
+            if let Some(thumbnail) = ctx.source_clients.get_mut(&event.window) {
                 thumbnail.set_parent(Some(event.parent));
             }
             Ok(())

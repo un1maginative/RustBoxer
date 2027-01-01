@@ -30,15 +30,14 @@ Use the exact modifier combination you assigned. For example, a binding for **Ct
 | Hotkey action | What it does |
 | --- | --- |
 | **Cycle forward / backward** | Switch through a cycle group's available clients and sources in order. Each group can have its own forward and backward bindings. |
-| **Character hotkey** | Switch directly to a character. Assign the same binding to multiple characters to cycle between them. |
+| **Client hotkey** | Switch directly to a client. Assign the same binding to multiple clients to cycle between them. |
 | **Custom-source hotkey** | Switch to a configured custom source window. |
 | **Load Profile Hotkey** | Switch to the associated profile. |
-| **Toggle Skip Hotkey** | Temporarily skip the focused EVE character when cycling. Press again to include it. The character must have a preview. |
+| **Toggle Skip Hotkey** | Temporarily skip the focused client when cycling. Press again to include it. The client must have a preview. |
 | **Toggle Previews Hotkey** | Temporarily hide or show previews. Previews you have individually disabled stay hidden. |
 
-For characters sharing a hotkey, those in the group named **Default** come first in that group's order; the remaining characters follow alphabetically.
+For clients sharing a hotkey, those in the group named **Default** come first in that group's order; the remaining clients follow alphabetically.
 
-Enable **Include logged-out characters** to include client windows whose characters were previously logged in during the current session.
 
 ### Choosing keyboard or mouse hotkeys
 
@@ -51,9 +50,9 @@ Left-click, right-click, and scroll-wheel movement cannot be assigned in the bin
 
 ### When hotkeys work
 
-**Require EVE window focus** is enabled by default. With this setting on, focus an EVE client or a configured custom source before using hotkeys. This applies to cycling, direct switching, profile switching, and preview visibility.
+**Require client window focus** is enabled by default. With this setting on, focus a configured client before using hotkeys. This applies to cycling, direct switching, profile switching, and preview visibility.
 
-Turn this setting off if you want hotkeys to work while other applications are focused. **Toggle Skip** still needs a focused EVE character to determine which character to skip.
+Turn this setting off if you want hotkeys to work while other applications are focused. **Toggle Skip** still needs a focused client to determine which character to skip.
 
 ## Manager controls
 

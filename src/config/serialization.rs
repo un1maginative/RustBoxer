@@ -33,7 +33,7 @@ fn migrate_legacy_slot(name: String, rules: &[CustomWindowRule]) -> CycleSlot {
     if rules.iter().any(|rule| rule.alias == name) {
         CycleSlot::Source(name)
     } else {
-        CycleSlot::Eve(name)
+        CycleSlot::Legacy(name)
     }
 }
 
@@ -106,7 +106,7 @@ struct ProfileHelper {
     #[serde(default)]
     hotkey_logged_out_unidentified_cycle_backward: Option<crate::config::HotkeyBinding>,
     #[serde(default)]
-    hotkey_require_eve_focus: bool,
+    hotkey_require_client_focus: bool,
     #[serde(default)]
     hotkey_cycle_reset_index: bool,
     #[serde(default)]
@@ -184,7 +184,7 @@ impl From<ProfileHelper> for Profile {
             cycle_groups.push(CycleGroup::default_group());
         }
 
-        // Preserve EVE entries while copying legacy custom source positions when needed.
+        // Preserve game entries while copying legacy custom source positions when needed.
         let character_thumbnails = helper.character_thumbnails;
         let mut custom_source_thumbnails = helper.custom_source_thumbnails;
 
@@ -195,7 +195,7 @@ impl From<ProfileHelper> for Profile {
             .collect();
 
         // Copy legacy custom source positions if they were saved in the old
-        // character map, but never remove the EVE entry: names can validly collide.
+        // character map, but never remove the game entry: names can validly collide.
         for key in character_thumbnails
             .keys()
             .filter(|k| custom_aliases.contains(k))
@@ -253,7 +253,7 @@ impl From<ProfileHelper> for Profile {
                 .hotkey_logged_out_unidentified_cycle_forward,
             hotkey_logged_out_unidentified_cycle_backward: helper
                 .hotkey_logged_out_unidentified_cycle_backward,
-            hotkey_require_eve_focus: helper.hotkey_require_eve_focus,
+            hotkey_require_client_focus: helper.hotkey_require_client_focus,
             hotkey_cycle_reset_index: helper.hotkey_cycle_reset_index,
             hotkey_profile_switch: helper.hotkey_profile_switch,
             hotkey_toggle_skip: helper.hotkey_toggle_skip,
@@ -346,7 +346,7 @@ impl<'de> Deserialize<'de> for Profile {
                 pub hotkey_logged_out_unidentified_cycle_backward:
                     Option<crate::config::HotkeyBinding>,
                 #[serde(default)]
-                pub hotkey_require_eve_focus: bool,
+                pub hotkey_require_client_focus: bool,
                 #[serde(default)]
                 pub hotkey_cycle_reset_index: bool,
                 #[serde(default)]
@@ -375,7 +375,7 @@ impl<'de> Deserialize<'de> for Profile {
 
             #[derive(Deserialize)]
             pub enum CycleSlotBinary {
-                Eve(String),
+                Legacy(String),
                 Source(String),
             }
 
@@ -391,7 +391,9 @@ impl<'de> Deserialize<'de> for Profile {
                         .cycle_list
                         .into_iter()
                         .map(|s| match s {
-                            CycleSlotBinary::Eve(n) => crate::config::profile::CycleSlot::Eve(n),
+                            CycleSlotBinary::Legacy(n) => {
+                                crate::config::profile::CycleSlot::Legacy(n)
+                            }
                             CycleSlotBinary::Source(n) => {
                                 crate::config::profile::CycleSlot::Source(n)
                             }
@@ -440,7 +442,7 @@ impl<'de> Deserialize<'de> for Profile {
                     .hotkey_logged_out_unidentified_cycle_forward,
                 hotkey_logged_out_unidentified_cycle_backward: p
                     .hotkey_logged_out_unidentified_cycle_backward,
-                hotkey_require_eve_focus: p.hotkey_require_eve_focus,
+                hotkey_require_client_focus: p.hotkey_require_client_focus,
                 hotkey_cycle_reset_index: p.hotkey_cycle_reset_index,
                 hotkey_profile_switch: p.hotkey_profile_switch,
                 hotkey_toggle_skip: p.hotkey_toggle_skip,
@@ -520,7 +522,7 @@ mod tests {
             }]);
             value["cycle_groups"] = json!([{
                 "name": "Default",
-                field: ["Browser", "Pilot", {"eve": "Browser"}, {"source": "Browser"}]
+                field: ["Browser", "Pilot", {"legacy": "Browser"}, {"source": "Browser"}]
             }]);
 
             let profile: Profile = serde_json::from_value(value).unwrap();
@@ -528,8 +530,8 @@ mod tests {
                 profile.cycle_groups[0].cycle_list,
                 vec![
                     CycleSlot::Source("Browser".to_string()),
-                    CycleSlot::Eve("Pilot".to_string()),
-                    CycleSlot::Eve("Browser".to_string()),
+                    CycleSlot::Legacy("Pilot".to_string()),
+                    CycleSlot::Legacy("Browser".to_string()),
                     CycleSlot::Source("Browser".to_string()),
                 ]
             );
@@ -556,7 +558,7 @@ mod tests {
             profile.cycle_groups[0].cycle_list,
             vec![
                 CycleSlot::Source("Browser".to_string()),
-                CycleSlot::Eve("Pilot".to_string())
+                CycleSlot::Legacy("Pilot".to_string())
             ]
         );
     }

@@ -11,8 +11,6 @@ use std::sync::mpsc::Receiver;
 enum CaptureTarget {
     ToggleSkip,
     TogglePreviews,
-    LoggedOutUnidentifiedForward,
-    LoggedOutUnidentifiedBackward,
     Profile,
     Character(String),
     CustomRule(usize),
@@ -119,7 +117,7 @@ impl HotkeySettingsState {
         self.capture_error = None;
     }
 
-    /// Public method for starting EVE character-specific hotkey capture.
+    /// Public method for starting game character-specific hotkey capture.
     /// Used by the character/cycle hotkey UI.
     pub fn start_key_capture_for_character(
         &mut self,
@@ -286,10 +284,10 @@ pub fn ui(ui: &mut egui::Ui, profile: &mut Profile, state: &mut HotkeySettingsSt
 
             ui.add_enabled_ui(device_selected, |ui| {
                 // Require tracked source focus checkbox
-                if ui.checkbox(&mut profile.hotkey_require_eve_focus, "Require source window focus").changed() {
+                if ui.checkbox(&mut profile.hotkey_require_client_focus, "Require source window focus").changed() {
                     changed = true;
                 }
-                ui.label(egui::RichText::new("Cycle hotkeys only work when an EVE client or custom source is focused").small().weak());
+                ui.label(egui::RichText::new("Cycle hotkeys only work when a client is focused").small().weak());
             });
         });
 
@@ -303,91 +301,8 @@ pub fn ui(ui: &mut egui::Ui, profile: &mut Profile, state: &mut HotkeySettingsSt
             ui.set_min_width(ui.available_width());
             ui.label(egui::RichText::new("Cycle Group Hotkeys").strong());
             ui.add_space(ITEM_SPACING);
-            ui.label("Set cycle group hotkeys in the Characters tab.");
+            ui.label("Set cycle group hotkeys in the Clients tab.");
 
-            ui.add_enabled_ui(device_selected, |ui| {
-                ui.add_space(ITEM_SPACING);
-                ui.separator();
-                ui.add_space(ITEM_SPACING);
-
-                ui.label("Unidentified Login-Screen Clients:");
-                ui.add_space(ITEM_SPACING / 2.0);
-
-                ui.horizontal(|ui| {
-                    ui.label("Forward:");
-                    let binding_text = profile
-                        .hotkey_logged_out_unidentified_cycle_forward
-                        .as_ref()
-                        .map(|b| b.display_name())
-                        .unwrap_or_else(|| "Not set".to_string());
-
-                    let color = if profile
-                        .hotkey_logged_out_unidentified_cycle_forward
-                        .is_none()
-                    {
-                        ui.style().visuals.weak_text_color()
-                    } else {
-                        ui.style().visuals.text_color()
-                    };
-
-                    ui.label(egui::RichText::new(binding_text).strong().color(color));
-
-                    if ui.button("⌨ Bind").clicked() {
-                        state.start_key_capture(
-                            CaptureTarget::LoggedOutUnidentifiedForward,
-                            profile.hotkey_backend,
-                        );
-                    }
-
-                    if profile
-                        .hotkey_logged_out_unidentified_cycle_forward
-                        .is_some()
-                        && ui.small_button("✖").on_hover_text("Clear binding").clicked()
-                    {
-                        profile.hotkey_logged_out_unidentified_cycle_forward = None;
-                        changed = true;
-                    }
-                });
-
-                ui.horizontal(|ui| {
-                    ui.label("Backward:");
-                    let binding_text = profile
-                        .hotkey_logged_out_unidentified_cycle_backward
-                        .as_ref()
-                        .map(|b| b.display_name())
-                        .unwrap_or_else(|| "Not set".to_string());
-
-                    let color = if profile
-                        .hotkey_logged_out_unidentified_cycle_backward
-                        .is_none()
-                    {
-                        ui.style().visuals.weak_text_color()
-                    } else {
-                        ui.style().visuals.text_color()
-                    };
-
-                    ui.label(egui::RichText::new(binding_text).strong().color(color));
-
-                    if ui.button("⌨ Bind").clicked() {
-                        state.start_key_capture(
-                            CaptureTarget::LoggedOutUnidentifiedBackward,
-                            profile.hotkey_backend,
-                        );
-                    }
-
-                    if profile
-                        .hotkey_logged_out_unidentified_cycle_backward
-                        .is_some()
-                        && ui.small_button("✖").on_hover_text("Clear binding").clicked()
-                    {
-                        profile.hotkey_logged_out_unidentified_cycle_backward = None;
-                        changed = true;
-                    }
-                });
-
-                ui.add_space(ITEM_SPACING);
-                ui.label(egui::RichText::new("Cycle login-screen clients with no remembered character. Available whether or not they are appended to cycle groups.").weak().small());
-            });
         });
 
         // --- Column 2: Other Hotkeys ---
@@ -495,7 +410,7 @@ pub fn ui(ui: &mut egui::Ui, profile: &mut Profile, state: &mut HotkeySettingsSt
 
                  if profile.hotkey_backend == HotkeyBackendType::Evdev {
                       ui.add_space(ITEM_SPACING);
-                      ui.label(egui::RichText::new("Note: Global profile hotkeys require the Evdev backend to work reliably when the EVE client is not focused.").weak().small().italics());
+                      ui.label(egui::RichText::new("Note: Global profile hotkeys require the Evdev backend to work reliably when the game client is not focused.").weak().small().italics());
                  }
             });
          });
@@ -561,14 +476,8 @@ pub fn render_key_capture_modal(
             let target_name = match state.capture_target {
                 Some(CaptureTarget::ToggleSkip) => "Toggle Skip".to_string(),
                 Some(CaptureTarget::TogglePreviews) => "Toggle Previews".to_string(),
-                Some(CaptureTarget::LoggedOutUnidentifiedForward) => {
-                    "Unidentified Login-Screen Client Forward".to_string()
-                }
-                Some(CaptureTarget::LoggedOutUnidentifiedBackward) => {
-                    "Unidentified Login-Screen Client Backward".to_string()
-                }
                 Some(CaptureTarget::Profile) => "Switch to Profile".to_string(),
-                Some(CaptureTarget::Character(ref name)) => format!("Character: {}", name),
+                Some(CaptureTarget::Character(ref name)) => format!("Client: {}", name),
                 Some(CaptureTarget::CustomRule(rule_idx)) => profile
                     .custom_windows
                     .get(rule_idx)
@@ -685,16 +594,6 @@ pub fn render_key_capture_modal(
                                 }
                                 Some(CaptureTarget::TogglePreviews) => {
                                     profile.hotkey_toggle_previews = Some(binding_clone);
-                                    changed = true;
-                                }
-                                Some(CaptureTarget::LoggedOutUnidentifiedForward) => {
-                                    profile.hotkey_logged_out_unidentified_cycle_forward =
-                                        Some(binding_clone);
-                                    changed = true;
-                                }
-                                Some(CaptureTarget::LoggedOutUnidentifiedBackward) => {
-                                    profile.hotkey_logged_out_unidentified_cycle_backward =
-                                        Some(binding_clone);
                                     changed = true;
                                 }
                                 Some(CaptureTarget::Profile) => {

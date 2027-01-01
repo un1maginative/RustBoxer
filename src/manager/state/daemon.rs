@@ -487,7 +487,7 @@ mod tests {
 
     fn sample_spatial_update() -> ThumbnailSpatialUpdate {
         ThumbnailSpatialUpdate::new(
-            SourceIdentity::eve("Character"),
+            SourceIdentity::legacy("Character"),
             Position::new(10, 20),
             Dimensions::new(300, 200),
         )
@@ -609,7 +609,7 @@ mod tests {
         let mut state = SharedState::new(Config::default(), false);
         let updates = vec![
             ThumbnailSpatialUpdate::new(
-                SourceIdentity::eve("Shared Name"),
+                SourceIdentity::legacy("Shared Name"),
                 Position::new(10, 20),
                 Dimensions::new(300, 200),
             ),
@@ -773,12 +773,12 @@ mod tests {
         deliver_positions(&mut state, vec![sample_spatial_update()]);
         let updates = vec![
             ThumbnailSpatialUpdate::new(
-                SourceIdentity::eve("Character"),
+                SourceIdentity::legacy("Character"),
                 Position::new(50, 60),
                 Dimensions::new(400, 300),
             ),
             ThumbnailSpatialUpdate::new(
-                SourceIdentity::eve("Other"),
+                SourceIdentity::legacy("Other"),
                 Position::new(70, 80),
                 Dimensions::new(200, 100),
             ),

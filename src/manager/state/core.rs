@@ -264,7 +264,7 @@ impl SharedState {
                         let source = if custom {
                             SourceIdentity::custom(name)
                         } else {
-                            SourceIdentity::eve(name)
+                            SourceIdentity::legacy(name)
                         };
                         disk_profile.update_thumbnail_spatial(
                             &source,
@@ -816,7 +816,7 @@ mod tests {
         );
         profile
             .character_thumbnails
-            .insert("New EVE".into(), draft.clone());
+            .insert("New game".into(), draft.clone());
         profile
             .custom_source_thumbnails
             .insert("New Custom".into(), draft);
@@ -841,7 +841,7 @@ mod tests {
         existing.dimensions = Dimensions::new(300, 400);
         expected_profile
             .character_thumbnails
-            .insert("New EVE".into(), CharacterSettings::new(10, 20, 300, 400));
+            .insert("New game".into(), CharacterSettings::new(10, 20, 300, 400));
         expected_profile.custom_source_thumbnails.insert(
             "New Custom".into(),
             CharacterSettings::new(10, 20, 300, 400),
@@ -1035,7 +1035,7 @@ mod tests {
         profile.cycle_groups = vec![CycleGroup {
             cycle_list: vec![
                 CycleSlot::Source("Old".into()),
-                CycleSlot::Eve("Alice".into()),
+                CycleSlot::Legacy("Alice".into()),
             ],
             ..CycleGroup::default_group()
         }];

@@ -41,7 +41,7 @@ pub struct CycleState {
     current_window: Option<Window>,
 
     /// Active windows: source_window_id -> live typed identity.
-    /// Logged-out EVE windows keep None, while remembered identity is
+    /// Logged-out game windows keep None, while remembered identity is
     /// resolved from SessionState by source window id when needed.
     active_windows: HashMap<Window, Option<SourceIdentity>>,
 
@@ -66,8 +66,8 @@ impl CycleState {
                         .cycle_list
                         .iter()
                         .map(|slot| match slot {
-                            crate::config::profile::CycleSlot::Eve(name) => {
-                                SourceIdentity::eve(name.clone())
+                            crate::config::profile::CycleSlot::Legacy(name) => {
+                                SourceIdentity::legacy(name.clone())
                             }
                             crate::config::profile::CycleSlot::Source(name) => {
                                 SourceIdentity::custom(name.clone())
@@ -116,12 +116,6 @@ impl CycleState {
                 self.current_window = None;
             }
         }
-    }
-
-    /// Update an EVE client's live character name (called on login/logout).
-    pub fn update_character(&mut self, window: Window, new_name: String) {
-        let identity = (!new_name.is_empty()).then(|| SourceIdentity::eve(new_name));
-        self.add_window(identity, window);
     }
 
     fn active_window_for_identity(
@@ -173,7 +167,7 @@ impl CycleState {
         identity: &SourceIdentity,
         logged_out_map: Option<&HashMap<Window, String>>,
     ) -> Option<Window> {
-        if !identity.kind.is_eve() || identity.name.is_empty() {
+        if !identity.kind.is_legacy() || identity.name.is_empty() {
             return None;
         }
 
@@ -198,7 +192,7 @@ impl CycleState {
             Some(identity) => Some(identity.clone()),
             None => logged_out_map
                 .and_then(|map| map.get(&window))
-                .map(|name| SourceIdentity::eve(name.clone())),
+                .map(|name| SourceIdentity::legacy(name.clone())),
         }
     }
 
@@ -417,7 +411,7 @@ impl CycleState {
                         identity,
                         logged_out_map,
                     ) {
-                        debug!(group = group_name, identity = ?identity, index = group_state.current_index, window = window, direction = ?direction, "Cycling to logged-out EVE character");
+                        debug!(group = group_name, identity = ?identity, index = group_state.current_index, window = window, direction = ?direction, "Cycling to logged-out game character");
                         return Some((window, Some(identity.clone())));
                     }
                 }
@@ -460,7 +454,7 @@ impl CycleState {
         if let Some(window) =
             Self::logged_out_window_for_identity(&self.active_windows, identity, logged_out_map)
         {
-            debug!(identity = ?identity, window = window, "Activating logged-out EVE character via direct hotkey");
+            debug!(identity = ?identity, window = window, "Activating logged-out game character via direct hotkey");
 
             for group in self.groups.values_mut() {
                 if let Some(index) = group
@@ -567,7 +561,7 @@ impl CycleState {
     }
 
     /// Set current cycle position by exact window ID, with an optional typed identity for
-    /// logged-out EVE windows whose live thumbnail name is empty.
+    /// logged-out game windows whose live thumbnail name is empty.
     pub fn set_current_by_window_with_identity(
         &mut self,
         window: Window,
@@ -646,7 +640,7 @@ impl CycleState {
         }
 
         // Start from the exact current window when possible, so remembered
-        // logged-out EVE clients cycle from the clicked or focused source.
+        // logged-out game clients cycle from the clicked or focused source.
         let start_pos = if let Some(curr_win) = self.current_window
             && let Some(curr_identity) = self.identity_for_window(curr_win, logged_out_map)
             && let Some(pos) = sorted_candidates
@@ -709,7 +703,7 @@ mod tests {
     fn window_identity_prefers_live_source_and_requires_tracking() {
         let mut state = CycleState::new(Vec::new());
         let remembered = HashMap::from([
-            (1, "Old Eve".to_string()),
+            (1, "Old Legacy".to_string()),
             (2, "Alice".to_string()),
             (3, "Stale".to_string()),
         ]);
@@ -722,15 +716,15 @@ mod tests {
         );
         assert_eq!(
             state.identity_for_window(2, Some(&remembered)),
-            Some(SourceIdentity::eve("Alice"))
+            Some(SourceIdentity::legacy("Alice"))
         );
         assert_eq!(state.identity_for_window(2, None), None);
         assert_eq!(state.identity_for_window(3, Some(&remembered)), None);
         assert_eq!(state.identity_for_window(4, Some(&remembered)), None);
-        state.add_window(Some(SourceIdentity::eve("Bob")), 2);
+        state.add_window(Some(SourceIdentity::legacy("Bob")), 2);
         assert_eq!(
             state.identity_for_window(2, Some(&remembered)),
-            Some(SourceIdentity::eve("Bob"))
+            Some(SourceIdentity::legacy("Bob"))
         );
     }
 
@@ -739,7 +733,7 @@ mod tests {
             name: name.to_string(),
             cycle_list: characters
                 .iter()
-                .map(|character| CycleSlot::Eve((*character).to_string()))
+                .map(|character| CycleSlot::Legacy((*character).to_string()))
                 .collect(),
             hotkey_forward: None,
             hotkey_backward: None,
@@ -755,8 +749,8 @@ mod tests {
         }
     }
 
-    fn add_eve(state: &mut CycleState, name: &str, window: Window) {
-        state.add_window(Some(SourceIdentity::eve(name.to_string())), window);
+    fn add_legacy(state: &mut CycleState, name: &str, window: Window) {
+        state.add_window(Some(SourceIdentity::legacy(name.to_string())), window);
     }
 
     fn add_source(state: &mut CycleState, name: &str, window: Window) {
@@ -767,8 +761,8 @@ mod tests {
         state.add_window(None, window);
     }
 
-    fn eve_activation(window: Window, name: &str) -> Option<CycleActivation> {
-        Some((window, Some(SourceIdentity::eve(name.to_string()))))
+    fn client_activation(window: Window, name: &str) -> Option<CycleActivation> {
+        Some((window, Some(SourceIdentity::legacy(name.to_string()))))
     }
 
     fn source_activation(window: Window, name: &str) -> Option<CycleActivation> {
@@ -783,12 +777,12 @@ mod tests {
     fn test_cycle_forward_multi_group() {
         let group1 = test_group("G1", &["A", "B"]);
         let mut state = CycleState::new(vec![group1]);
-        add_eve(&mut state, "A", 100);
-        add_eve(&mut state, "B", 200);
+        add_legacy(&mut state, "A", 100);
+        add_legacy(&mut state, "B", 200);
 
         assert_eq!(
             state.cycle_forward("G1", None, false),
-            eve_activation(200, "B")
+            client_activation(200, "B")
         );
     }
 
@@ -798,31 +792,31 @@ mod tests {
         let group2 = test_group("G2", &["D", "E"]);
 
         let mut state = CycleState::new(vec![group1, group2]);
-        add_eve(&mut state, "A", 100);
-        add_eve(&mut state, "B", 200);
-        add_eve(&mut state, "C", 300);
-        add_eve(&mut state, "D", 400);
-        add_eve(&mut state, "E", 500);
+        add_legacy(&mut state, "A", 100);
+        add_legacy(&mut state, "B", 200);
+        add_legacy(&mut state, "C", 300);
+        add_legacy(&mut state, "D", 400);
+        add_legacy(&mut state, "E", 500);
 
         assert_eq!(
             state.cycle_forward("G1", None, false),
-            eve_activation(200, "B")
+            client_activation(200, "B")
         );
         assert_eq!(
             state.cycle_forward("G2", None, false),
-            eve_activation(500, "E")
+            client_activation(500, "E")
         );
         assert_eq!(
             state.cycle_forward("G1", None, false),
-            eve_activation(300, "C")
+            client_activation(300, "C")
         );
         assert_eq!(
             state.cycle_forward("G2", None, false),
-            eve_activation(400, "D")
+            client_activation(400, "D")
         );
         assert_eq!(
             state.cycle_forward("G1", None, true),
-            eve_activation(100, "A")
+            client_activation(100, "A")
         );
     }
 
@@ -838,7 +832,7 @@ mod tests {
         add_logged_out(&mut state, 111);
         add_logged_out(&mut state, 222);
 
-        let identity = SourceIdentity::eve("A".to_string());
+        let identity = SourceIdentity::legacy("A".to_string());
         assert!(state.set_current_by_window_with_identity(111, Some(&identity)));
         assert_eq!(state.get_current_window(), Some(111));
         assert_eq!(state.groups.get("G1").unwrap().current_index, 0);
@@ -846,7 +840,7 @@ mod tests {
         let logged_out = HashMap::from([(111, "A".to_string()), (222, "B".to_string())]);
         assert_eq!(
             state.cycle_forward("G1", Some(&logged_out), false),
-            eve_activation(222, "B")
+            client_activation(222, "B")
         );
     }
 
@@ -868,7 +862,7 @@ mod tests {
         add_logged_out(&mut state, 111);
         add_logged_out(&mut state, 222);
 
-        let identity = SourceIdentity::eve("A".to_string());
+        let identity = SourceIdentity::legacy("A".to_string());
         assert!(state.set_current_by_window_with_identity(111, Some(&identity)));
 
         state.remove_window(222);
@@ -892,7 +886,7 @@ mod tests {
 
         assert_eq!(
             state.cycle_forward("G1", Some(&logged_out), false),
-            eve_activation(222, "B")
+            client_activation(222, "B")
         );
     }
 
@@ -918,7 +912,7 @@ mod tests {
 
         assert_eq!(state.cycle_forward("G1", None, false), None);
         assert_eq!(
-            state.activate_identity(&SourceIdentity::eve("A".to_string()), None),
+            state.activate_identity(&SourceIdentity::legacy("A".to_string()), None),
             None
         );
     }
@@ -996,13 +990,13 @@ mod tests {
         use std::collections::HashMap;
 
         let mut state = CycleState::new(vec![test_group("G1", &["A", "B"])]);
-        add_eve(&mut state, "A", 100);
-        add_eve(&mut state, "B", 200);
+        add_legacy(&mut state, "A", 100);
+        add_legacy(&mut state, "B", 200);
         add_logged_out(&mut state, 333);
 
         assert_eq!(
             state.cycle_forward_with_unidentified("G1", None, &HashMap::new(), false),
-            eve_activation(200, "B")
+            client_activation(200, "B")
         );
         assert_eq!(
             state.cycle_forward_with_unidentified("G1", None, &HashMap::new(), false),
@@ -1013,17 +1007,17 @@ mod tests {
     #[test]
     fn test_unidentified_logged_out_cycle_disabled_preserves_group_behavior() {
         let mut state = CycleState::new(vec![test_group("G1", &["A", "B"])]);
-        add_eve(&mut state, "A", 100);
-        add_eve(&mut state, "B", 200);
+        add_legacy(&mut state, "A", 100);
+        add_legacy(&mut state, "B", 200);
         add_logged_out(&mut state, 333);
 
         assert_eq!(
             state.cycle_forward("G1", None, false),
-            eve_activation(200, "B")
+            client_activation(200, "B")
         );
         assert_eq!(
             state.cycle_forward("G1", None, false),
-            eve_activation(100, "A")
+            client_activation(100, "A")
         );
     }
 
@@ -1036,32 +1030,32 @@ mod tests {
         add_logged_out(&mut state, 222);
 
         let logged_out = HashMap::from([(111, "A".to_string()), (222, "B".to_string())]);
-        let identity = SourceIdentity::eve("A".to_string());
+        let identity = SourceIdentity::legacy("A".to_string());
         assert!(state.set_current_by_window_with_identity(111, Some(&identity)));
 
         assert_eq!(
             state.activate_next_in_group(
                 &[
-                    SourceIdentity::eve("A".to_string()),
-                    SourceIdentity::eve("B".to_string())
+                    SourceIdentity::legacy("A".to_string()),
+                    SourceIdentity::legacy("B".to_string())
                 ],
                 Some(&logged_out)
             ),
-            eve_activation(222, "B")
+            client_activation(222, "B")
         );
     }
 
     #[test]
-    fn test_same_name_eve_and_custom_source_are_distinct() {
+    fn test_same_name_client_and_custom_source_are_distinct() {
         let mut state = CycleState::new(vec![mixed_group(
             "G1",
             vec![
-                CycleSlot::Eve("h0ly lag".to_string()),
+                CycleSlot::Legacy("h0ly lag".to_string()),
                 CycleSlot::Source("h0ly lag".to_string()),
             ],
         )]);
 
-        add_eve(&mut state, "h0ly lag", 100);
+        add_legacy(&mut state, "h0ly lag", 100);
         add_source(&mut state, "h0ly lag", 200);
 
         assert_eq!(
@@ -1070,12 +1064,12 @@ mod tests {
         );
         assert_eq!(
             state.cycle_forward("G1", None, false),
-            eve_activation(100, "h0ly lag")
+            client_activation(100, "h0ly lag")
         );
     }
 
     #[test]
-    fn test_eve_cycle_slot_does_not_match_same_name_custom_source() {
+    fn test_client_cycle_slot_does_not_match_same_name_custom_source() {
         let mut state = CycleState::new(vec![test_group("G1", &["h0ly lag"])]);
         add_source(&mut state, "h0ly lag", 200);
 
@@ -1085,7 +1079,7 @@ mod tests {
     #[test]
     fn direct_hotkey_after_appended_unidentified_client() {
         let mut state = CycleState::new(vec![test_group("Default", &["Pilot"])]);
-        add_eve(&mut state, "Pilot", 10);
+        add_legacy(&mut state, "Pilot", 10);
         add_logged_out(&mut state, 20);
         assert_eq!(
             state.cycle_forward_with_unidentified("Default", None, &HashMap::new(), false),
@@ -1094,22 +1088,22 @@ mod tests {
         state.set_current_by_window_with_identity(20, None);
 
         assert_eq!(
-            state.activate_next_in_group(&[SourceIdentity::eve("Pilot")], None),
-            eve_activation(10, "Pilot")
+            state.activate_next_in_group(&[SourceIdentity::legacy("Pilot")], None),
+            client_activation(10, "Pilot")
         );
     }
 
     #[test]
     fn manually_focused_appended_client_sets_forward_and_backward_start() {
         let mut state = CycleState::new(vec![test_group("Default", &["Pilot"])]);
-        add_eve(&mut state, "Pilot", 10);
+        add_legacy(&mut state, "Pilot", 10);
         add_logged_out(&mut state, 20);
         add_logged_out(&mut state, 30);
         state.set_current_by_window_with_identity(30, None);
 
         assert_eq!(
             state.cycle_forward_with_unidentified("Default", None, &HashMap::new(), false),
-            eve_activation(10, "Pilot")
+            client_activation(10, "Pilot")
         );
         assert_eq!(
             state.cycle_backward_with_unidentified("Default", None, &HashMap::new(), false),
@@ -1120,21 +1114,21 @@ mod tests {
         state.remove_window(20);
         assert_eq!(
             state.cycle_backward_with_unidentified("Default", None, &HashMap::new(), false),
-            eve_activation(10, "Pilot")
+            client_activation(10, "Pilot")
         );
     }
 
     #[test]
     fn group_reset_takes_precedence_over_focused_appended_client() {
         let mut state = CycleState::new(vec![test_group("Default", &["Pilot"])]);
-        add_eve(&mut state, "Pilot", 10);
+        add_legacy(&mut state, "Pilot", 10);
         add_logged_out(&mut state, 20);
         add_logged_out(&mut state, 30);
         state.set_current_by_window_with_identity(20, None);
 
         assert_eq!(
             state.cycle_forward_with_unidentified("Default", None, &HashMap::new(), true),
-            eve_activation(10, "Pilot")
+            client_activation(10, "Pilot")
         );
     }
 }

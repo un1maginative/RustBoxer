@@ -746,7 +746,7 @@ mod tests {
             screen.root,
             Dimensions::new(160, 100),
             OverlayIdentity {
-                kind: SourceKind::Eve,
+                kind: SourceKind::Legacy,
                 style: "",
                 display: "",
             },

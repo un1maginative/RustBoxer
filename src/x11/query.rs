@@ -7,50 +7,7 @@ use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
 
 use super::CachedAtoms;
-use crate::common::constants::{eve, x11};
-use crate::common::types::EveWindowType;
-
-/// Identifies if a window belongs to EVE Online by inspecting its properties and title
-pub fn is_window_eve(
-    conn: &RustConnection,
-    window: Window,
-    atoms: &CachedAtoms,
-) -> Result<Option<EveWindowType>> {
-    let cookie = conn
-        .get_property(false, window, atoms.wm_name, AtomEnum::STRING, 0, 1024)
-        .context(format!(
-            "Failed to query WM_NAME property for window {}",
-            window
-        ))?;
-    let name_prop = match cookie.reply() {
-        Ok(reply) => reply,
-        Err(ReplyError::X11Error(err)) if err.error_kind == x11rb::protocol::ErrorKind::Window => {
-            debug!(
-                window = window,
-                "Window destroyed before WM_NAME reply, skipping"
-            );
-            return Ok(None);
-        }
-        Err(err) => {
-            return Err(err).context(format!("Failed to get WM_NAME reply for window {}", window));
-        }
-    };
-    let title = String::from_utf8_lossy(&name_prop.value).into_owned();
-    Ok(
-        if let Some(name) = title.strip_prefix(eve::WINDOW_TITLE_PREFIX) {
-            if name.to_lowercase().contains("steam_app_") {
-                debug!(window=window, name=%name, "Ignored steam_app container title");
-                None
-            } else {
-                Some(EveWindowType::LoggedIn(name.to_string()))
-            }
-        } else if title == eve::LOGGED_OUT_TITLE {
-            Some(EveWindowType::LoggedOut)
-        } else {
-            None
-        },
-    )
-}
+use crate::common::constants::x11;
 
 /// Get the WM_CLASS property of a window (returns the second string, which is the class name)
 pub fn get_window_class(
@@ -98,7 +55,7 @@ pub fn get_window_class(
     Ok(Some(String::from_utf8_lossy(class_bytes).into_owned()))
 }
 
-/// Check whether the given EVE client window is currently minimized/iconified
+/// Check whether the given game client window is currently minimized/iconified
 pub fn is_window_minimized(
     conn: &RustConnection,
     window: Window,

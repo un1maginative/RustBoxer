@@ -35,7 +35,7 @@ impl HotkeyBackend for X11Backend {
         sender: Sender<TimestampedCommand>,
         config: HotkeyConfiguration,
         _device_id: Option<String>, // Not used by X11 backend
-        require_eve_focus: bool,
+        require_client_focus: bool,
         allowed_windows: AllowedWindows,
     ) -> Result<Vec<JoinHandle<()>>> {
         // Check if we have any hotkeys to register
@@ -59,7 +59,8 @@ impl HotkeyBackend for X11Backend {
         );
 
         let handle = thread::spawn(move || {
-            if let Err(e) = run_x11_listener(sender, config, require_eve_focus, allowed_windows) {
+            if let Err(e) = run_x11_listener(sender, config, require_client_focus, allowed_windows)
+            {
                 error!(error = %e, "X11 hotkey listener error");
             }
         });
@@ -90,7 +91,7 @@ impl HotkeyBackend for X11Backend {
 fn run_x11_listener(
     sender: Sender<TimestampedCommand>,
     config: HotkeyConfiguration,
-    require_eve_focus: bool,
+    require_client_focus: bool,
     allowed_windows: AllowedWindows,
 ) -> Result<()> {
     // Connect to X11
@@ -207,7 +208,7 @@ fn run_x11_listener(
         root,
         sender,
         hotkey_map,
-        require_eve_focus,
+        require_client_focus,
         allowed_windows,
     )
 }
@@ -217,7 +218,7 @@ fn listen_for_hotkeys(
     root: Window,
     sender: Sender<TimestampedCommand>,
     hotkey_map: HashMap<(Keycode, ModMask), CycleCommand>,
-    require_eve_focus: bool,
+    require_client_focus: bool,
     allowed_windows: AllowedWindows,
 ) -> Result<()> {
     // Track whether hotkeys are currently grabbed
@@ -242,8 +243,8 @@ fn listen_for_hotkeys(
                     }
 
                     // Hotkeys are grabbed, process normally
-                    // Check if we need EVE focus OR Custom Source focus
-                    if require_eve_focus {
+                    // Check if we need game focus OR Custom Source focus
+                    if require_client_focus {
                         let focus_cookie = conn.get_input_focus()?;
                         match focus_cookie.reply() {
                             Ok(focus_reply) => {

@@ -10,7 +10,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::damage::ConnectionExt as DamageExt;
 use x11rb::protocol::xproto::*;
 
-use crate::common::constants::eve;
+use crate::common::constants::legacy;
 use crate::common::ipc::{BootstrapMessage, ConfigMessage, DaemonMessage};
 use crate::common::types::SourceIdentity;
 use crate::config::DaemonConfig;
@@ -48,7 +48,7 @@ struct DaemonResources<'a> {
     config: DaemonConfig,
     session: SessionState,
     cycle: CycleState,
-    eve_clients: HashMap<Window, Thumbnail<'a>>,
+    source_clients: HashMap<Window, Thumbnail<'a>>,
     group_drag: GroupDragState,
 }
 
@@ -59,7 +59,7 @@ fn restore_interrupted_group_drag(
 ) {
     match super::handlers::input::cancel_group_drag(
         conn,
-        &mut resources.eve_clients,
+        &mut resources.source_clients,
         &mut resources.group_drag,
         None,
     ) {
@@ -216,7 +216,7 @@ fn initialize_state(
     let session_state = SessionState::new();
     debug!(
         count = daemon_config.character_thumbnails.len(),
-        "Loaded EVE character positions from config"
+        "Loaded game character positions from config"
     );
 
     // Initialize cycle state from config
@@ -257,7 +257,7 @@ fn setup_hotkeys(daemon_config: &DaemonConfig, allowed_windows: AllowedWindows) 
     // Create channel for hotkey thread → main loop
     let (hotkey_tx, hotkey_rx) = mpsc::channel(32);
 
-    // Build direct-source hotkey listener list from all EVE character hotkeys.
+    // Build direct-source hotkey listener list from all game character hotkeys.
     // This ensures detached characters still have their hotkeys registered.
     let mut source_hotkeys: Vec<_> = daemon_config
         .profile
@@ -269,7 +269,7 @@ fn setup_hotkeys(daemon_config: &DaemonConfig, allowed_windows: AllowedWindows) 
     let profile_hotkeys: Vec<_> = daemon_config.profile_hotkeys.keys().cloned().collect();
 
     // Group typed sources by hotkey binding so one key can rotate through every
-    // EVE character or custom source assigned to it.
+    // game character or custom source assigned to it.
     let mut hotkey_groups: HashMap<crate::config::HotkeyBinding, Vec<SourceIdentity>> =
         HashMap::new();
 
@@ -279,7 +279,7 @@ fn setup_hotkeys(daemon_config: &DaemonConfig, allowed_windows: AllowedWindows) 
         hotkey_groups
             .entry(binding.clone())
             .or_default()
-            .push(SourceIdentity::eve(char_name.clone()));
+            .push(SourceIdentity::legacy(char_name.clone()));
     }
 
     // Include Custom Source hotkeys in the groups
@@ -344,7 +344,7 @@ fn setup_hotkeys(daemon_config: &DaemonConfig, allowed_windows: AllowedWindows) 
                     hotkey_tx,
                     hotkey_config,
                     daemon_config.profile.hotkey_input_device.clone(),
-                    daemon_config.profile.hotkey_require_eve_focus,
+                    daemon_config.profile.hotkey_require_client_focus,
                     allowed_windows.clone(),
                 ) {
                     Ok(handle) => {
@@ -376,7 +376,7 @@ fn setup_hotkeys(daemon_config: &DaemonConfig, allowed_windows: AllowedWindows) 
                         hotkey_tx,
                         hotkey_config,
                         daemon_config.profile.hotkey_input_device.clone(),
-                        daemon_config.profile.hotkey_require_eve_focus,
+                        daemon_config.profile.hotkey_require_client_focus,
                         allowed_windows.clone(),
                     ) {
                         Ok(handle) => {
@@ -500,7 +500,7 @@ async fn run_event_loop(
                     let mut context = EventContext {
                         app_ctx: &ctx,
                         daemon_config: &mut resources.config,
-                        eve_clients: &mut resources.eve_clients,
+                        source_clients: &mut resources.source_clients,
                         session_state: &mut resources.session,
                         cycle_state: &mut resources.cycle,
                         group_drag_state: &mut resources.group_drag,
@@ -533,7 +533,7 @@ async fn run_event_loop(
             }
 
             // allow hotkeys for thumbnail overlay, source, and known parent/frame windows
-            for thumbnail in resources.eve_clients.values() {
+            for thumbnail in resources.source_clients.values() {
                 current_windows.insert(thumbnail.window());
                 current_windows.insert(thumbnail.src());
                 if let Some(parent) = thumbnail.parent() {
@@ -595,12 +595,12 @@ async fn run_event_loop(
 
                 // NOTE: Logic gates hotkeys to only function when a tracked window has focus.
                 // This prevents hotkeys from firing while typing in other applications (e.g. Discord).
-                let should_process = if resources.config.profile.hotkey_require_eve_focus {
+                let should_process = if resources.config.profile.hotkey_require_client_focus {
                     match crate::x11::get_active_window(ctx.conn, ctx.screen, ctx.atoms) {
                         Ok(Some(active_window)) => {
                             if tracked_source_window_for_window(
                                 &ctx,
-                                &resources.eve_clients,
+                                &resources.source_clients,
                                 Some(resources.cycle.get_active_windows()),
                                 active_window,
                             )
@@ -646,7 +646,7 @@ async fn run_event_loop(
                             .as_ref()
                             .map(|identity| identity.name.as_str())
                             .filter(|name| !name.is_empty())
-                            .unwrap_or(eve::LOGGED_OUT_DISPLAY_NAME);
+                            .unwrap_or(legacy::LOGGED_OUT_DISPLAY_NAME);
                         info!(
                             window = window,
                             source = %display_name,
@@ -676,7 +676,7 @@ async fn run_event_loop(
 
                             let display_config = resources.config.build_display_config();
                             sync_focused_borders(
-                                &mut resources.eve_clients,
+                                &mut resources.source_clients,
                                 &resources.cycle,
                                 &display_config,
                                 &font_renderer,
@@ -713,7 +713,7 @@ async fn run_event_loop(
                                     // Clear border on the window BEFORE minimizing it
                                     // This prevents leaving stale active borders on minimized windows
                                     // The thumbnail is optional and only needed for border cleanup.
-                                    if let Some(thumb) = resources.eve_clients.get_mut(&other_window) {
+                                    if let Some(thumb) = resources.source_clients.get_mut(&other_window) {
                                         // Don't change state here - let the minimize handler set it to Minimized
                                         // Just clear the border for now
                                         if let Err(e) = thumb.border(
@@ -758,7 +758,7 @@ async fn run_event_loop(
                         warn!("No window to activate via hotkey");
                     }
                 } else {
-                    info!(hotkey_require_eve_focus = resources.config.profile.hotkey_require_eve_focus, "Hotkey ignored, tracked source window not focused (hotkey_require_eve_focus enabled)");
+                    info!(hotkey_require_client_focus = resources.config.profile.hotkey_require_client_focus, "Hotkey ignored, tracked source window not focused (hotkey_require_client_focus enabled)");
                 }
 
 
@@ -791,7 +791,7 @@ async fn run_event_loop(
                 crate::daemon::handlers::state::hide_after_focus_loss(&mut EventContext {
                     app_ctx: &ctx,
                     daemon_config: &mut resources.config,
-                    eve_clients: &mut resources.eve_clients,
+                    source_clients: &mut resources.source_clients,
                     session_state: &mut resources.session,
                     cycle_state: &mut resources.cycle,
                     group_drag_state: &mut resources.group_drag,
@@ -846,7 +846,7 @@ async fn run_event_loop(
                         debug!(update_count = updates.len(), "Received thumbnail move batch");
 
                         for update in updates {
-                            let thumbnail_opt = resources.eve_clients.values_mut().find(|t| {
+                            let thumbnail_opt = resources.source_clients.values_mut().find(|t| {
                                 t.effective_source_identity().as_ref() == Some(&update.source)
                             });
 
@@ -958,7 +958,7 @@ pub async fn run_daemon(ipc_server_name: String) -> Result<()> {
 
     // 6. Build AppContext & 7. Initial Window Scan
     // We scope this so ctx (borrowing font_renderer) is dropped before we move font_renderer
-    let mut eve_clients;
+    let mut source_clients;
     {
         let ctx = AppContext {
             conn: &conn,
@@ -969,7 +969,7 @@ pub async fn run_daemon(ipc_server_name: String) -> Result<()> {
 
         // Initial scan for existing tracked source windows
         // Now populates cycle_state directly during scan
-        eve_clients = super::window_detection::scan_eve_windows(
+        source_clients = super::window_detection::scan_source_windows(
             &ctx,
             &config,
             &font_renderer,
@@ -989,9 +989,9 @@ pub async fn run_daemon(ipc_server_name: String) -> Result<()> {
         atoms: &atoms,
         formats: &formats,
     };
-    let active_source_window = active_tracked_source_window(&init_ctx, &eve_clients, None);
+    let active_source_window = active_tracked_source_window(&init_ctx, &source_clients, None);
 
-    for (window, thumbnail) in eve_clients.iter_mut() {
+    for (window, thumbnail) in source_clients.iter_mut() {
         // Check if this window currently has focus
         let is_focused = active_source_window.map(|w| w == *window).unwrap_or(false);
 
@@ -1020,7 +1020,7 @@ pub async fn run_daemon(ipc_server_name: String) -> Result<()> {
         config: daemon_config,
         session: session_state,
         cycle: cycle_state,
-        eve_clients,
+        source_clients,
         group_drag: GroupDragState::default(),
     };
 
@@ -1141,7 +1141,7 @@ fn handle_cycle_command<'a>(
         CycleCommand::ToggleSkip => {
             let Some(window) = active_tracked_source_window(
                 ctx,
-                &resources.eve_clients,
+                &resources.source_clients,
                 Some(resources.cycle.get_active_windows()),
             ) else {
                 warn!("Cannot toggle skip: No tracked window focused");
@@ -1159,7 +1159,7 @@ fn handle_cycle_command<'a>(
             let is_skipped = resources.cycle.toggle_skip(&identity);
             info!(identity = ?identity, skipped = is_skipped, "Toggled skip status");
 
-            if let Some(thumbnail) = resources.eve_clients.get_mut(&window) {
+            if let Some(thumbnail) = resources.source_clients.get_mut(&window) {
                 let focused = thumbnail.state.is_focused();
                 let display_config = resources.config.build_display_config();
                 if let Err(e) =
@@ -1176,7 +1176,7 @@ fn handle_cycle_command<'a>(
             crate::daemon::handlers::state::toggle_previews(&mut EventContext {
                 app_ctx: ctx,
                 daemon_config: &mut resources.config,
-                eve_clients: &mut resources.eve_clients,
+                source_clients: &mut resources.source_clients,
                 session_state: &mut resources.session,
                 cycle_state: &mut resources.cycle,
                 group_drag_state: &mut resources.group_drag,
@@ -1267,7 +1267,7 @@ mod tests {
                         .config
                         .profile
                         .hotkey_logged_out_unidentified_cycle_mode = mode;
-                    let alice = SourceIdentity::eve("Alice");
+                    let alice = SourceIdentity::legacy("Alice");
                     resources.cycle.add_window(Some(alice.clone()), 10);
                     resources.cycle.add_window(None, 20);
                     resources.cycle.add_window(None, 30);
@@ -1339,7 +1339,7 @@ mod tests {
                 .into_iter()
                 .map(|(name, character)| CycleGroup {
                     name: name.into(),
-                    cycle_list: vec![CycleSlot::Eve(character.into())],
+                    cycle_list: vec![CycleSlot::Legacy(character.into())],
                     hotkey_forward: None,
                     hotkey_backward: None,
                 })
@@ -1354,15 +1354,15 @@ mod tests {
             runtime_hidden: false,
         };
         let (_, _, _, mut cycle) = initialize_state(&Screen::default(), config.clone()).unwrap();
-        cycle.add_window(Some(SourceIdentity::eve("Alice")), 1);
-        cycle.add_window(Some(SourceIdentity::eve("Bob")), 2);
+        cycle.add_window(Some(SourceIdentity::legacy("Alice")), 1);
+        cycle.add_window(Some(SourceIdentity::legacy("Bob")), 2);
         assert_eq!(
             cycle.cycle_forward("Fleet", None, false),
-            Some((1, Some(SourceIdentity::eve("Alice"))))
+            Some((1, Some(SourceIdentity::legacy("Alice"))))
         );
         assert_eq!(
             cycle.cycle_forward("Other", None, false),
-            Some((2, Some(SourceIdentity::eve("Bob"))))
+            Some((2, Some(SourceIdentity::legacy("Bob"))))
         );
         for invalid in ["Fleet", "fleet", "", " Fleet "] {
             config.profile.cycle_groups[1].name = invalid.into();
@@ -1398,7 +1398,7 @@ mod tests {
             ..Profile::default()
         };
         profile.cycle_groups[0].cycle_list = vec![
-            CycleSlot::Eve("Alice".into()),
+            CycleSlot::Legacy("Alice".into()),
             CycleSlot::Source("Alice".into()),
         ];
         let cycle = CycleState::new(profile.cycle_groups.clone());
@@ -1413,7 +1413,7 @@ mod tests {
             config,
             cycle,
             session: SessionState::new(),
-            eve_clients: HashMap::new(),
+            source_clients: HashMap::new(),
             group_drag: GroupDragState::default(),
         };
         let font = FontRenderer::resolve_from_config(ctx.conn, "sans-serif", 12.0).unwrap();
@@ -1482,18 +1482,18 @@ mod tests {
     fn toggle_skip_without_thumbnails() {
         with_x11(|ctx| {
             with_daemon(ctx, |resources, font, tx| {
-                let alice = SourceIdentity::eve("Alice");
+                let alice = SourceIdentity::legacy("Alice");
                 let custom_alice = SourceIdentity::custom("Alice");
-                let eve = window(ctx, ctx.screen.root);
+                let legacy = window(ctx, ctx.screen.root);
                 let custom = window(ctx, ctx.screen.root);
-                let child = window(ctx, eve);
-                resources.cycle.add_window(Some(alice.clone()), eve);
+                let child = window(ctx, legacy);
+                resources.cycle.add_window(Some(alice.clone()), legacy);
                 resources
                     .cycle
                     .add_window(Some(custom_alice.clone()), custom);
                 assert!(!resources.config.profile.thumbnail_enabled);
-                assert!(resources.eve_clients.is_empty());
-                focus(ctx, Some(eve));
+                assert!(resources.source_clients.is_empty());
+                focus(ctx, Some(legacy));
                 toggle(ctx, resources, font, tx);
                 assert!(resources.cycle.is_skipped(Some(&alice)));
                 assert!(!resources.cycle.is_skipped(Some(&custom_alice)));
@@ -1512,24 +1512,24 @@ mod tests {
                 assert!(resources.cycle.is_skipped(Some(&custom_alice)));
                 assert_eq!(
                     resources.cycle.cycle_forward(&group, None, false),
-                    Some((eve, Some(alice.clone())))
+                    Some((legacy, Some(alice.clone())))
                 );
                 toggle(ctx, resources, font, tx);
                 assert!(!resources.cycle.is_skipped(Some(&custom_alice)));
 
                 // Remembered identity works independently of the logged-out cycling option.
                 resources.config.profile.hotkey_logged_out_cycle = false;
-                resources.cycle.add_window(None, eve);
+                resources.cycle.add_window(None, legacy);
                 resources
                     .session
                     .window_last_character
-                    .insert(eve, "Alice".into());
-                focus(ctx, Some(eve));
+                    .insert(legacy, "Alice".into());
+                focus(ctx, Some(legacy));
                 toggle(ctx, resources, font, tx);
                 assert!(resources.cycle.is_skipped(Some(&alice)));
                 toggle(ctx, resources, font, tx);
-                let bob = SourceIdentity::eve("Bob");
-                resources.cycle.add_window(Some(bob.clone()), eve);
+                let bob = SourceIdentity::legacy("Bob");
+                resources.cycle.add_window(Some(bob.clone()), legacy);
                 toggle(ctx, resources, font, tx);
                 assert!(resources.cycle.is_skipped(Some(&bob)));
                 assert!(!resources.cycle.is_skipped(Some(&alice)));
@@ -1559,7 +1559,7 @@ mod tests {
                 assert!(
                     !resources
                         .cycle
-                        .is_skipped(Some(&SourceIdentity::eve(String::new())))
+                        .is_skipped(Some(&SourceIdentity::legacy(String::new())))
                 );
             })
         });
@@ -1572,7 +1572,7 @@ mod tests {
             with_daemon(ctx, |resources, font, tx| {
                 resources.config.profile.thumbnail_enabled = true;
                 for identity in [
-                    SourceIdentity::eve("Alice"),
+                    SourceIdentity::legacy("Alice"),
                     SourceIdentity::custom("Alice"),
                 ] {
                     let frame = window(ctx, ctx.screen.root);
@@ -1595,11 +1595,11 @@ mod tests {
                     .unwrap();
                     let preview = thumbnail.window();
                     assert_eq!(thumbnail.parent(), Some(frame));
-                    resources.eve_clients.insert(src, thumbnail);
+                    resources.source_clients.insert(src, thumbnail);
                     for blocked in [false, true] {
                         resources.config.runtime_hidden = blocked;
                         resources
-                            .eve_clients
+                            .source_clients
                             .get_mut(&src)
                             .unwrap()
                             .set_visibility_blocked(blocked, &display, font)
@@ -1612,7 +1612,7 @@ mod tests {
                                     resources.cycle.is_skipped(Some(&identity)),
                                     expected_skip
                                 );
-                                assert_eq!(resources.eve_clients[&src].is_visible(), !blocked);
+                                assert_eq!(resources.source_clients[&src].is_visible(), !blocked);
                                 assert_eq!(
                                     ctx.conn
                                         .get_window_attributes(preview)
@@ -1635,7 +1635,7 @@ mod tests {
                             }
                         }
                     }
-                    resources.eve_clients.remove(&src);
+                    resources.source_clients.remove(&src);
                 }
             })
         });
@@ -1647,7 +1647,7 @@ mod tests {
         with_x11(|ctx| {
             with_x11(|render_ctx| {
                 with_daemon(render_ctx, |resources, font, tx| {
-                    let identity = SourceIdentity::eve("Alice");
+                    let identity = SourceIdentity::legacy("Alice");
                     let src = window(ctx, ctx.screen.root);
                     resources.cycle.add_window(Some(identity.clone()), src);
                     let display = resources.config.build_display_config();
@@ -1676,7 +1676,7 @@ mod tests {
                     // with bounded writes so the handler sees a synchronous render error.
                     assert!((0..8192).any(|_| render_ctx.conn.no_operation().is_err()));
                     assert!(thumbnail.border(&display, false, true, font).is_err());
-                    resources.eve_clients.insert(src, thumbnail);
+                    resources.source_clients.insert(src, thumbnail);
                     focus(ctx, Some(src));
                     toggle(ctx, resources, font, tx);
                     assert!(resources.cycle.is_skipped(Some(&identity)));

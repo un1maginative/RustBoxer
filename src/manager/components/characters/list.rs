@@ -210,19 +210,12 @@ pub fn render_cycle_group_column(
 
         // Character List Header
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Characters").strong());
+            ui.label(egui::RichText::new("Clients").strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("➕ Add Sources").clicked() {
+                if ui.button("➕ Add Clients").clicked() {
                     state.show_add_characters_popup = true;
                     state.character_selections.clear();
-                    // Add EVE characters
-                    for char_name in profile.character_thumbnails.keys() {
-                        state.character_selections.insert(
-                            crate::config::profile::CycleSlot::Eve(char_name.clone()),
-                            false,
-                        );
-                    }
-                    // Add Custom Sources
+                    // Add clients
                     for source in &profile.custom_windows {
                         state.character_selections.insert(
                             crate::config::profile::CycleSlot::Source(source.alias.clone()),
@@ -259,7 +252,7 @@ pub fn render_cycle_group_column(
                                         ui.label(egui::RichText::new("::").weak());
 
                                         match slot {
-                                            crate::config::profile::CycleSlot::Eve(name) => {
+                                            crate::config::profile::CycleSlot::Legacy(name) => {
                                                 ui.label(name);
                                             }
                                             crate::config::profile::CycleSlot::Source(name) => {
@@ -340,7 +333,7 @@ pub fn render_cycle_group_column(
                 }
 
                 if current_group.cycle_list.is_empty() {
-                    ui.label(egui::RichText::new("No characters in this group.").weak());
+                    ui.label(egui::RichText::new("No clients in this group.").weak());
                 }
             });
     });
@@ -434,7 +427,7 @@ mod tests {
         let mut profile = Profile::default();
         profile.cycle_groups[0].name = "Fleet".into();
         profile.cycle_groups[0].cycle_list = vec![
-            CycleSlot::Eve("Alice".into()),
+            CycleSlot::Legacy("Alice".into()),
             CycleSlot::Source("Browser".into()),
         ];
         profile.cycle_groups[0].hotkey_forward = Some(crate::config::HotkeyBinding::new(

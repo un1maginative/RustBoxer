@@ -3,10 +3,9 @@
 //! Loads the selected profile and global settings at startup,
 //! then maintains source positions synchronized with the config file.
 
-use anyhow::Result;
 use std::collections::HashMap;
 
-use tracing::{error, info};
+use tracing::error;
 use x11rb::protocol::render::Color;
 
 use crate::common::color::{HexColor, Opacity};
@@ -25,7 +24,7 @@ pub struct DisplayConfig {
     pub inactive_border_enabled: bool,
     pub show_logged_out_character_name: bool,
 
-    /// Map of EVE character name -> settings (overrides, aliases, etc).
+    /// Map of game character name -> settings (overrides, aliases, etc).
     pub character_settings: HashMap<String, crate::common::types::CharacterSettings>,
     /// Map of custom source alias -> settings and rule-derived overrides.
     pub custom_source_settings: HashMap<String, crate::common::types::CharacterSettings>,
@@ -37,7 +36,7 @@ pub struct DisplayConfig {
 impl DisplayConfig {
     pub fn settings_for(&self, kind: SourceKind, name: &str) -> Option<&CharacterSettings> {
         match kind {
-            SourceKind::Eve => self.character_settings.get(name),
+            SourceKind::Legacy => self.character_settings.get(name),
             SourceKind::Custom => self.custom_source_settings.get(name),
         }
     }
@@ -218,92 +217,6 @@ impl DaemonConfig {
             custom_source_settings,
         }
     }
-
-    /// Handle character name change (login/logout)
-    /// Returns new position if the new character has a saved position
-    pub fn handle_character_change(
-        &mut self,
-        old_name: &str,
-        new_name: &str,
-        current_position: Position,
-        current_width: u16,
-        current_height: u16,
-    ) -> Result<Option<CharacterSettings>> {
-        info!(old = %old_name, new = %new_name, "Character change");
-
-        if !old_name.is_empty() {
-            let mut settings = self
-                .character_thumbnails
-                .get(old_name)
-                .cloned()
-                .unwrap_or_else(|| {
-                    CharacterSettings::new(
-                        current_position.x,
-                        current_position.y,
-                        current_width,
-                        current_height,
-                    )
-                });
-
-            // Update session state (position) while preserving user customization (style/mode).
-            settings.x = current_position.x;
-            settings.y = current_position.y;
-            settings.dimensions =
-                crate::common::types::Dimensions::new(current_width, current_height);
-
-            self.character_thumbnails
-                .insert(old_name.to_string(), settings);
-        }
-
-        // NOTE: Refresh overrides from disk to respect external Manager changes (e.g. static mode).
-        // Memory holds the authoritative window position, but disk holds the authoritative user config.
-        if !new_name.is_empty()
-            && let Ok(disk_config) = crate::config::profile::Config::read()
-        {
-            let pd_name = &self.profile.profile_name;
-            if let Some(disk_profile) = disk_config
-                .profiles
-                .iter()
-                .find(|p| &p.profile_name == pd_name)
-                && let Some(disk_settings) = disk_profile.character_thumbnails.get(new_name)
-            {
-                self.character_thumbnails
-                    .entry(new_name.to_string())
-                    .and_modify(|mem_settings| {
-                        mem_settings.preview_mode = disk_settings.preview_mode.clone();
-                        mem_settings.alias = disk_settings.alias.clone();
-                        mem_settings.notes = disk_settings.notes.clone();
-                        mem_settings.override_active_border_color =
-                            disk_settings.override_active_border_color.clone();
-                        mem_settings.override_inactive_border_color =
-                            disk_settings.override_inactive_border_color.clone();
-                        mem_settings.override_active_border_size =
-                            disk_settings.override_active_border_size;
-                        mem_settings.override_inactive_border_size =
-                            disk_settings.override_inactive_border_size;
-                        mem_settings.override_text_color =
-                            disk_settings.override_text_color.clone();
-                    })
-                    .or_insert_with(|| disk_settings.clone());
-            }
-        }
-
-        if !new_name.is_empty()
-            && let Some(settings) = self.character_thumbnails.get(new_name)
-        {
-            info!(
-                character = %new_name,
-                x = settings.x,
-                y = settings.y,
-                width = settings.dimensions.width,
-                height = settings.dimensions.height,
-                "Moving and resizing to saved settings for character"
-            );
-            return Ok(Some(settings.clone()));
-        }
-
-        Ok(None)
-    }
 }
 
 #[cfg(test)]
@@ -355,7 +268,7 @@ mod tests {
                     crate::config::profile::LoggedOutUnidentifiedCycleMode::SeparateHotkeys,
                 hotkey_logged_out_unidentified_cycle_forward: None,
                 hotkey_logged_out_unidentified_cycle_backward: None,
-                hotkey_require_eve_focus: true,
+                hotkey_require_client_focus: true,
                 hotkey_cycle_reset_index: false,
                 cycle_groups: vec![crate::config::profile::CycleGroup::default_group()],
                 custom_windows: Vec::new(),
@@ -464,64 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn test_handle_character_change_both_names() {
-        let mut state = test_config(75, 3, "#FF00FF00", 10, 20, "#FFFFFFFF", false, 15);
-
-        state.character_thumbnails.insert(
-            "NewChar".to_string(),
-            CharacterSettings::new(500, 600, 240, 135),
-        );
-
-        let current_pos = Position::new(100, 200);
-        let result = state.handle_character_change("OldChar", "NewChar", current_pos, 480, 270);
-
-        let old_settings = state.character_thumbnails.get("OldChar").unwrap();
-        assert_eq!(old_settings.x, 100);
-        assert_eq!(old_settings.y, 200);
-        assert_eq!(old_settings.dimensions.width, 480);
-        assert_eq!(old_settings.dimensions.height, 270);
-
-        if let Ok(Some(new_pos)) = result {
-            assert_eq!(new_pos.x, 500);
-            assert_eq!(new_pos.y, 600);
-        }
-
-        let new_settings = state.character_thumbnails.get("NewChar").unwrap();
-        assert_eq!(new_settings.x, 500);
-        assert_eq!(new_settings.y, 600);
-    }
-
-    #[test]
-    fn test_handle_character_change_logout() {
-        let mut state = test_config(75, 3, "#FF00FF00", 10, 20, "#FFFFFFFF", false, 15);
-
-        let current_pos = Position::new(300, 400);
-        let result = state.handle_character_change("LoggingOut", "", current_pos, 480, 270);
-
-        let settings = state.character_thumbnails.get("LoggingOut").unwrap();
-        assert_eq!(settings.x, 300);
-        assert_eq!(settings.y, 400);
-        assert_eq!(settings.dimensions.width, 480);
-        assert_eq!(settings.dimensions.height, 270);
-
-        if let Ok(new_pos) = result {
-            assert_eq!(new_pos, None);
-        }
-    }
-
-    #[test]
-    fn test_handle_character_change_new_character_no_saved_position() {
-        let mut state = test_config(75, 3, "#FF00FF00", 10, 20, "#FFFFFFFF", false, 15);
-
-        let current_pos = Position::new(700, 800);
-        let result = state.handle_character_change("", "BrandNewChar", current_pos, 480, 270);
-
-        if let Ok(new_pos) = result {
-            assert_eq!(new_pos, None);
-        }
-    }
-
-    #[test]
     fn test_default_position_uses_fixed_coordinate() {
         let mut state = test_config(75, 3, "#FF00FF00", 10, 20, "#FFFFFFFF", false, 15);
         state.profile.thumbnail_default_position_enabled = true;
@@ -606,18 +461,5 @@ mod tests {
 
         assert_eq!(first, Some(Position::new(42, 84)));
         assert_eq!(second, Some(Position::new(42, 84)));
-    }
-
-    #[test]
-    fn test_save_filters_empty_keys_logic() {
-        let mut state = test_config(75, 3, "#FF00FF00", 10, 20, "#FFFFFFFF", false, 15);
-
-        // 1. Verify handle_character_change doesn't insert empty old_name
-        let _ = state.handle_character_change("", "NewChar", Position::new(0, 0), 100, 100);
-        assert!(!state.character_thumbnails.contains_key(""));
-
-        // 2. Verify it doesn't try to look up empty new_name
-        let _ = state.handle_character_change("OldChar", "", Position::new(0, 0), 100, 100);
-        assert!(!state.character_thumbnails.contains_key(""));
     }
 }

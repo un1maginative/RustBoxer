@@ -31,8 +31,8 @@ pub struct CycleGroup {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum CycleSlot {
-    #[serde(rename = "eve")]
-    Eve(String),
+    #[serde(rename = "legacy")]
+    Legacy(String),
     #[serde(rename = "source")]
     Source(String),
 }
@@ -48,7 +48,7 @@ impl CycleGroup {
     }
 }
 
-// Helper for migrating legacy string list to CycleSlot::Eve
+// Helper for migrating legacy string list to CycleSlot::Legacy
 fn deserialize_slots<'de, D>(deserializer: D) -> Result<Vec<CycleSlot>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -86,7 +86,7 @@ where
 
             while let Some(elem) = seq.next_element::<Helper>()? {
                 match elem {
-                    Helper::Legacy(s) => slots.push(CycleSlot::Eve(s)),
+                    Helper::Legacy(s) => slots.push(CycleSlot::Legacy(s)),
                     Helper::Modern(slot) => slots.push(slot),
                 }
             }
@@ -241,9 +241,9 @@ pub struct Profile {
     pub thumbnail_snap_threshold: u16,
     pub thumbnail_hide_not_focused: bool,
     /// When a new character logs in without saved coordinates, inherit the previous character's thumbnail position
-    /// This keeps thumbnails in place when swapping characters on the same EVE client
+    /// This keeps thumbnails in place when swapping characters on the same game client
     pub thumbnail_preserve_position_on_swap: bool,
-    /// When an EVE client logs out, keep showing the last known character name in its thumbnail label
+    /// When a game client logs out, keep showing the last known character name in its thumbnail label
     pub thumbnail_show_logged_out_character_name: bool,
 
     // Client behavior settings
@@ -274,7 +274,7 @@ pub struct Profile {
     pub hotkey_logged_out_unidentified_cycle_backward: Option<crate::config::HotkeyBinding>,
 
     /// Require a tracked source window to be focused for hotkeys to work.
-    pub hotkey_require_eve_focus: bool,
+    pub hotkey_require_client_focus: bool,
 
     /// Reset cycle index to the beginning when switching between cycle groups
     pub hotkey_cycle_reset_index: bool,
@@ -288,7 +288,7 @@ pub struct Profile {
     /// Hotkey to toggle visibility of all thumbnails (ephemeral)
     pub hotkey_toggle_previews: Option<crate::config::HotkeyBinding>,
 
-    /// EVE character hotkey assignments (character_name -> binding).
+    /// game character hotkey assignments (character_name -> binding).
     /// Custom source hotkeys live on their CustomWindowRule entries.
     pub character_hotkeys: HashMap<String, crate::config::HotkeyBinding>,
 
@@ -432,8 +432,8 @@ fn default_profiles() -> Vec<Profile> {
         hotkey_logged_out_unidentified_cycle_mode: default_logged_out_unidentified_cycle_mode(),
         hotkey_logged_out_unidentified_cycle_forward: None,
         hotkey_logged_out_unidentified_cycle_backward: None,
-        hotkey_require_eve_focus:
-            crate::common::constants::defaults::behavior::HOTKEY_REQUIRE_EVE_FOCUS,
+        hotkey_require_client_focus:
+            crate::common::constants::defaults::behavior::HOTKEY_REQUIRE_CLIENT_FOCUS,
         hotkey_cycle_reset_index: false,
         hotkey_profile_switch: None,
         hotkey_toggle_skip: None,     // User must configure
@@ -731,7 +731,7 @@ impl Profile {
             }
             for group in &mut self.cycle_groups {
                 group.cycle_list.retain(|slot| match slot {
-                    CycleSlot::Eve(_) => true,
+                    CycleSlot::Legacy(_) => true,
                     CycleSlot::Source(name) => name.trim().to_lowercase() != normalized,
                 });
             }
@@ -842,11 +842,6 @@ impl Config {
         }
     }
 
-    /// Read existing configuration without creating or replacing any files.
-    pub fn read() -> Result<Self> {
-        Self::read_from(&Self::path())
-    }
-
     /// Read existing configuration at a specific path, including on reload.
     pub fn read_from(config_path: &std::path::Path) -> Result<Self> {
         let contents = fs::read_to_string(config_path)
@@ -907,7 +902,7 @@ mod tests {
         use super::{CycleGroup, CycleSlot, Profile};
         let mut profile = Profile::default_with_name("Mining".into(), String::new());
         profile.cycle_groups[0].name = "Fleet".into();
-        profile.cycle_groups[0].cycle_list = vec![CycleSlot::Eve("Alice".into())];
+        profile.cycle_groups[0].cycle_list = vec![CycleSlot::Legacy("Alice".into())];
         profile.cycle_groups.push(CycleGroup {
             name: "Other".into(),
             ..CycleGroup::default_group()
@@ -921,7 +916,7 @@ mod tests {
         assert_eq!(profile.cycle_groups[0].name, "Main  Fleet");
         assert_eq!(
             profile.cycle_groups[0].cycle_list,
-            vec![CycleSlot::Eve("Alice".into())]
+            vec![CycleSlot::Legacy("Alice".into())]
         );
         assert!(profile.rename_cycle_group(99, "Lost").is_err());
         for bad in ["Main  Fleet", "MAIN  FLEET", "", " ", " Padded", "Padded "] {
@@ -1200,7 +1195,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_source_alias_validation_allows_eve_name_collision() {
+    fn custom_source_alias_validation_allows_client_name_collision() {
         let mut profile = Profile::default();
         profile.character_thumbnails.insert(
             "h0ly lag".to_string(),
@@ -1229,7 +1224,7 @@ mod tests {
             .insert("Old".to_string(), CharacterSettings::new(10, 20, 300, 200));
         profile.cycle_groups[0].cycle_list = vec![
             CycleSlot::Source("Old".to_string()),
-            CycleSlot::Eve("Old".to_string()),
+            CycleSlot::Legacy("Old".to_string()),
         ];
 
         assert_eq!(profile.rename_custom_source_alias(0, "New"), Ok(true));
@@ -1240,7 +1235,7 @@ mod tests {
             profile.cycle_groups[0].cycle_list,
             vec![
                 CycleSlot::Source("New".to_string()),
-                CycleSlot::Eve("Old".to_string())
+                CycleSlot::Legacy("Old".to_string())
             ]
         );
     }
@@ -1251,7 +1246,7 @@ mod tests {
         profile.custom_windows.push(test_custom_rule(" Old "));
         profile.cycle_groups[0].cycle_list = vec![
             CycleSlot::Source("old".to_string()),
-            CycleSlot::Eve("old".to_string()),
+            CycleSlot::Legacy("old".to_string()),
         ];
 
         assert_eq!(profile.rename_custom_source_alias(0, "New"), Ok(true));
@@ -1260,7 +1255,7 @@ mod tests {
             profile.cycle_groups[0].cycle_list,
             vec![
                 CycleSlot::Source("New".to_string()),
-                CycleSlot::Eve("old".to_string())
+                CycleSlot::Legacy("old".to_string())
             ]
         );
     }
@@ -1318,7 +1313,7 @@ mod tests {
         );
         profile.cycle_groups[0].cycle_list = vec![
             CycleSlot::Source("Shared".to_string()),
-            CycleSlot::Eve("Shared".to_string()),
+            CycleSlot::Legacy("Shared".to_string()),
         ];
 
         assert!(profile.remove_custom_source_rule(0));
@@ -1326,7 +1321,7 @@ mod tests {
         assert!(!profile.custom_source_thumbnails.contains_key("Shared"));
         assert_eq!(
             profile.cycle_groups[0].cycle_list,
-            vec![CycleSlot::Eve("Shared".to_string())]
+            vec![CycleSlot::Legacy("Shared".to_string())]
         );
     }
 
@@ -1362,7 +1357,7 @@ mod tests {
         );
         profile.cycle_groups[0].cycle_list = vec![
             CycleSlot::Source("shared".to_string()),
-            CycleSlot::Eve("shared".to_string()),
+            CycleSlot::Legacy("shared".to_string()),
         ];
 
         assert!(profile.remove_custom_source_rule(0));
@@ -1370,12 +1365,12 @@ mod tests {
         assert!(profile.custom_source_thumbnails.is_empty());
         assert_eq!(
             profile.cycle_groups[0].cycle_list,
-            vec![CycleSlot::Eve("shared".to_string())]
+            vec![CycleSlot::Legacy("shared".to_string())]
         );
     }
 
     #[test]
-    fn json_deserialization_preserves_same_name_eve_entries() {
+    fn json_deserialization_preserves_same_name_client_entries() {
         let mut config = Config::default();
         let profile = &mut config.profiles[0];
         profile.character_thumbnails.insert(
@@ -1385,7 +1380,7 @@ mod tests {
         profile.custom_windows.push(test_custom_rule("h0ly lag"));
         profile.cycle_groups[0]
             .cycle_list
-            .push(CycleSlot::Eve("h0ly lag".to_string()));
+            .push(CycleSlot::Legacy("h0ly lag".to_string()));
 
         let json = serde_json::to_string(&config).unwrap();
         let deserialized: Config = serde_json::from_str(&json).unwrap();
@@ -1395,7 +1390,7 @@ mod tests {
         assert!(profile.custom_source_thumbnails.contains_key("h0ly lag"));
         assert_eq!(
             profile.cycle_groups[0].cycle_list,
-            vec![CycleSlot::Eve("h0ly lag".to_string())]
+            vec![CycleSlot::Legacy("h0ly lag".to_string())]
         );
     }
 
@@ -1668,15 +1663,15 @@ mod tests {
         let mut profile = Profile::default_with_name("Cycle Test".to_string(), String::new());
         // Populate the default group
         profile.cycle_groups[0].cycle_list = vec![
-            CycleSlot::Eve("Character1".to_string()),
-            CycleSlot::Eve("Character2".to_string()),
-            CycleSlot::Eve("Character3".to_string()),
+            CycleSlot::Legacy("Character1".to_string()),
+            CycleSlot::Legacy("Character2".to_string()),
+            CycleSlot::Legacy("Character3".to_string()),
         ];
 
         assert_eq!(profile.cycle_groups[0].cycle_list.len(), 3);
         assert_eq!(
             profile.cycle_groups[0].cycle_list[0],
-            CycleSlot::Eve("Character1".to_string())
+            CycleSlot::Legacy("Character1".to_string())
         );
     }
 
@@ -1722,8 +1717,8 @@ mod tests {
         let group = &profile.cycle_groups[0];
         assert_eq!(group.name, "Default");
         assert_eq!(group.cycle_list.len(), 2);
-        assert_eq!(group.cycle_list[0], CycleSlot::Eve("A".to_string()));
-        assert_eq!(group.cycle_list[1], CycleSlot::Eve("B".to_string()));
+        assert_eq!(group.cycle_list[0], CycleSlot::Legacy("A".to_string()));
+        assert_eq!(group.cycle_list[1], CycleSlot::Legacy("B".to_string()));
         assert!(group.hotkey_forward.is_some());
         assert!(group.hotkey_backward.is_some());
     }

@@ -14,7 +14,7 @@ use tracing_subscriber::FmtSubscriber;
 #[derive(Parser, Debug)]
 #[command(name = "rustboxer")]
 #[command(version)]
-#[command(about = "EVE Online window preview manager", long_about = None)]
+#[command(about = "game window preview manager", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,

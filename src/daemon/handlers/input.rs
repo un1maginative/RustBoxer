@@ -23,11 +23,11 @@ fn source_window_for_pointer(
     root_x: i16,
     root_y: i16,
 ) -> Option<Window> {
-    ctx.eve_clients
+    ctx.source_clients
         .iter()
         .find(|(_, thumbnail)| thumbnail.window() == event_window && thumbnail.is_visible())
         .or_else(|| {
-            ctx.eve_clients.iter().find(|(_, thumbnail)| {
+            ctx.source_clients.iter().find(|(_, thumbnail)| {
                 thumbnail.is_hovered(root_x, root_y) && thumbnail.is_visible()
             })
         })
@@ -35,7 +35,7 @@ fn source_window_for_pointer(
 }
 
 fn dragging_window(ctx: &EventContext<'_, '_>) -> Option<Window> {
-    ctx.eve_clients
+    ctx.source_clients
         .iter()
         .find(|(_, thumbnail)| thumbnail.input_state.dragging)
         .map(|(source_window, _)| *source_window)
@@ -43,7 +43,7 @@ fn dragging_window(ctx: &EventContext<'_, '_>) -> Option<Window> {
 
 fn start_group_drag(ctx: &mut EventContext<'_, '_>, anchor: Window, pointer_start: Position) {
     let members = ctx
-        .eve_clients
+        .source_clients
         .iter_mut()
         .filter_map(|(&source_window, thumbnail)| {
             thumbnail.input_state.dragging = false;
@@ -82,7 +82,7 @@ fn commit_thumbnail_positions(ctx: &mut EventContext<'_, '_>, source_windows: &[
     let snapshots = source_windows
         .iter()
         .filter_map(|source_window| {
-            ctx.eve_clients
+            ctx.source_clients
                 .get(source_window)
                 .map(|thumbnail| Snapshot {
                     source_window: *source_window,
@@ -142,7 +142,7 @@ fn commit_thumbnail_positions(ctx: &mut EventContext<'_, '_>, source_windows: &[
 /// `excluded_window` identifies a destroyed anchor that can no longer be repositioned.
 pub(in crate::daemon) fn cancel_group_drag(
     conn: &RustConnection,
-    eve_clients: &mut HashMap<Window, Thumbnail<'_>>,
+    source_clients: &mut HashMap<Window, Thumbnail<'_>>,
     group_drag_state: &mut GroupDragState,
     excluded_window: Option<Window>,
 ) -> Result<usize> {
@@ -156,7 +156,7 @@ pub(in crate::daemon) fn cancel_group_drag(
         if excluded_window == Some(member.source_window) {
             continue;
         }
-        let Some(thumbnail) = eve_clients.get(&member.source_window) else {
+        let Some(thumbnail) = source_clients.get(&member.source_window) else {
             continue;
         };
 
@@ -189,7 +189,7 @@ pub(in crate::daemon) fn cancel_group_drag(
 
     if flush_succeeded {
         for (source_window, position) in &queued_positions {
-            if let Some(thumbnail) = eve_clients.get_mut(source_window) {
+            if let Some(thumbnail) = source_clients.get_mut(source_window) {
                 thumbnail.confirm_reposition(*position);
             }
         }
@@ -208,7 +208,7 @@ fn finish_group_drag(ctx: &mut EventContext<'_, '_>, released_button: u8) {
     let moved_windows = members
         .iter()
         .filter_map(|member| {
-            ctx.eve_clients
+            ctx.source_clients
                 .get(&member.source_window)
                 .filter(|thumbnail| thumbnail.current_position != member.start_position)
                 .map(|_| member.source_window)
@@ -232,7 +232,7 @@ fn set_clicked_cycle_target(
         ctx.session_state
             .window_last_character
             .get(&window)
-            .map(|name| SourceIdentity::eve(name.clone()))
+            .map(|name| SourceIdentity::legacy(name.clone()))
     });
 
     ctx.cycle_state
@@ -245,11 +245,14 @@ fn set_clicked_cycle_target(
     );
 }
 
-fn remembered_eve_identity(ctx: &EventContext<'_, '_>, window: Window) -> Option<SourceIdentity> {
+fn remembered_client_identity(
+    ctx: &EventContext<'_, '_>,
+    window: Window,
+) -> Option<SourceIdentity> {
     ctx.session_state
         .window_last_character
         .get(&window)
-        .map(|name| SourceIdentity::eve(name.clone()))
+        .map(|name| SourceIdentity::legacy(name.clone()))
 }
 
 /// Handle ButtonPress events - start a single or group drag.
@@ -275,7 +278,7 @@ pub fn handle_button_press(ctx: &mut EventContext, event: ButtonPressEvent) -> R
         // If RMB started a normal drag, promote that exact preview even when X11 reports
         // the second button over a different window under the active pointer grab.
         let visible_drag_owner = dragging_window(ctx).filter(|source_window| {
-            ctx.eve_clients
+            ctx.source_clients
                 .get(source_window)
                 .is_some_and(Thumbnail::is_visible)
         });
@@ -296,7 +299,7 @@ pub fn handle_button_press(ctx: &mut EventContext, event: ButtonPressEvent) -> R
 
     // Collect snap targets before mutably borrowing the dragged thumbnail.
     let snap_targets = ctx
-        .eve_clients
+        .source_clients
         .iter()
         .filter(|(win, t)| **win != clicked_window && t.is_visible())
         .filter_map(|(_, t)| {
@@ -315,7 +318,7 @@ pub fn handle_button_press(ctx: &mut EventContext, event: ButtonPressEvent) -> R
         .collect();
 
     // Now get mutable reference to the clicked thumbnail
-    if let Some(thumbnail) = ctx.eve_clients.get_mut(&clicked_window) {
+    if let Some(thumbnail) = ctx.source_clients.get_mut(&clicked_window) {
         debug!(window = thumbnail.window(), source = %thumbnail.character_name, "ButtonPress on thumbnail");
         let geom = ctx
             .app_ctx
@@ -387,7 +390,7 @@ pub fn handle_button_release(ctx: &mut EventContext, event: ButtonReleaseEvent) 
     let mut finished_single_drag = false;
     let is_left_click = event.detail == mouse::BUTTON_LEFT;
 
-    if let Some(thumbnail) = ctx.eve_clients.get_mut(&clicked_key) {
+    if let Some(thumbnail) = ctx.source_clients.get_mut(&clicked_key) {
         debug!(window = thumbnail.window(), source = %thumbnail.character_name, "ButtonRelease on thumbnail");
         let src = thumbnail.src();
         clicked_src = Some(src);
@@ -435,12 +438,12 @@ pub fn handle_button_release(ctx: &mut EventContext, event: ButtonReleaseEvent) 
     // After dropping the thumbnail borrow, update cycle state and borders for left-clicks.
     if is_left_click {
         if clicked_identity.is_none() {
-            clicked_identity = remembered_eve_identity(ctx, clicked_key);
+            clicked_identity = remembered_client_identity(ctx, clicked_key);
         }
         set_clicked_cycle_target(ctx, clicked_key, clicked_identity.as_ref());
 
         sync_focused_borders(
-            ctx.eve_clients,
+            ctx.source_clients,
             ctx.cycle_state,
             ctx.display_config,
             ctx.font_renderer,
@@ -469,7 +472,7 @@ pub fn handle_button_release(ctx: &mut EventContext, event: ButtonReleaseEvent) 
 
         for window in windows_to_minimize {
             // Clear the border when a thumbnail exists; minimization does not require one.
-            if let Some(thumb) = ctx.eve_clients.get_mut(&window) {
+            if let Some(thumb) = ctx.source_clients.get_mut(&window) {
                 // Don't change state here - let the minimize handler set it to Minimized
                 // Just clear the border for now
                 if let Err(e) = thumb.border(
@@ -505,7 +508,7 @@ pub fn handle_motion_notify(ctx: &mut EventContext, event: MotionNotifyEvent) ->
     trace!(x = event.root_x, y = event.root_y, "MotionNotify received");
 
     let group_state = &*ctx.group_drag_state;
-    let eve_clients = &mut *ctx.eve_clients;
+    let source_clients = &mut *ctx.source_clients;
     if let GroupDragState::Active {
         pointer_start,
         members,
@@ -517,7 +520,7 @@ pub fn handle_motion_notify(ctx: &mut EventContext, event: MotionNotifyEvent) ->
         let delta = shared_delta(members, pointer_start, pointer_now);
 
         for member in members {
-            let Some(thumbnail) = eve_clients.get(&member.source_window) else {
+            let Some(thumbnail) = source_clients.get(&member.source_window) else {
                 continue;
             };
             let position = translated_position(member.start_position, delta);
@@ -536,7 +539,7 @@ pub fn handle_motion_notify(ctx: &mut EventContext, event: MotionNotifyEvent) ->
             .flush()
             .context("Failed to flush group thumbnail drag moves")?;
         for member in members {
-            if let Some(thumbnail) = eve_clients.get_mut(&member.source_window) {
+            if let Some(thumbnail) = source_clients.get_mut(&member.source_window) {
                 let position = translated_position(member.start_position, delta);
                 thumbnail.confirm_reposition(position);
             }
@@ -552,7 +555,7 @@ pub fn handle_motion_notify(ctx: &mut EventContext, event: MotionNotifyEvent) ->
     let snap_threshold = ctx.daemon_config.profile.thumbnail_snap_threshold;
 
     let thumbnail = ctx
-        .eve_clients
+        .source_clients
         .get_mut(&dragging_window)
         .context("Dragging window not found in clients map")?;
     let snap_targets = thumbnail.input_state.snap_targets.clone();

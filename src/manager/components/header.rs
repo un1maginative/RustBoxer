@@ -50,9 +50,7 @@ pub fn render(
 
             // 4. Characters
             if ui
-                .add(
-                    egui::Button::new("Characters").selected(*active_tab == ManagerTab::Characters),
-                )
+                .add(egui::Button::new("Clients").selected(*active_tab == ManagerTab::Characters))
                 .clicked()
             {
                 *active_tab = ManagerTab::Characters;

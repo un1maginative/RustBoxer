@@ -166,7 +166,7 @@ pub(crate) fn refresh_pointer_state(
         return Ok(());
     }
 
-    // Use a tiny synthetic nudge so Wine/EVE observes a motion transition without
+    // Use a tiny synthetic nudge so Wine/game observes a motion transition without
     // poisoning cursor state with the legacy (0,0) coordinates.
     let jitter_x = if pointer.win_x > 0 { -1 } else { 1 };
     let jitter_y = if pointer.win_y > 0 { -1 } else { 1 };

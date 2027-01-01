@@ -112,7 +112,7 @@ mod tests {
             .expect("default profile should contain a cycle group");
         cycle_group
             .cycle_list
-            .push(CycleSlot::Eve("Test Character".to_string()));
+            .push(CycleSlot::Legacy("Test Character".to_string()));
         cycle_group.hotkey_forward = Some(binding.clone());
         profile
             .character_hotkeys
@@ -150,7 +150,7 @@ mod tests {
                 .cycle_groups
                 .first()
                 .and_then(|group| group.cycle_list.first()),
-            Some(CycleSlot::Eve(name)) if name == "Test Character"
+            Some(CycleSlot::Legacy(name)) if name == "Test Character"
         ));
         assert_eq!(
             received
@@ -175,7 +175,7 @@ mod tests {
     fn spatial_update_batches_round_trip_over_ipc() {
         let updates = vec![
             ThumbnailSpatialUpdate::new(
-                SourceIdentity::eve("EVE Character"),
+                SourceIdentity::legacy("game Character"),
                 Position::new(10, 20),
                 Dimensions::new(300, 200),
             ),

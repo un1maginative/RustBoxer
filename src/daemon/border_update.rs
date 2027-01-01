@@ -33,7 +33,7 @@ where
 }
 
 pub(crate) fn sync_focused_borders(
-    eve_clients: &mut HashMap<Window, Thumbnail<'_>>,
+    source_clients: &mut HashMap<Window, Thumbnail<'_>>,
     cycle_state: &CycleState,
     display_config: &DisplayConfig,
     font_renderer: &FontRenderer,
@@ -41,7 +41,7 @@ pub(crate) fn sync_focused_borders(
     reason: &str,
 ) {
     let updates = plan_focused_border_updates(
-        eve_clients
+        source_clients
             .iter()
             .map(|(window, thumbnail)| (*window, thumbnail.state)),
         focused_window,
@@ -50,7 +50,7 @@ pub(crate) fn sync_focused_borders(
     for update in updates {
         match update {
             FocusedBorderUpdate::Focus(window) => {
-                if let Some(thumbnail) = eve_clients.get_mut(&window) {
+                if let Some(thumbnail) = source_clients.get_mut(&window) {
                     thumbnail.state = ThumbnailState::Normal { focused: true };
                     if let Err(e) = thumbnail.border(
                         display_config,
@@ -69,7 +69,7 @@ pub(crate) fn sync_focused_borders(
                 }
             }
             FocusedBorderUpdate::Unfocus(window) => {
-                if let Some(thumbnail) = eve_clients.get_mut(&window) {
+                if let Some(thumbnail) = source_clients.get_mut(&window) {
                     thumbnail.state = ThumbnailState::Normal { focused: false };
                     if let Err(e) = thumbnail.border(
                         display_config,
