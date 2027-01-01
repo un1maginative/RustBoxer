@@ -1,6 +1,6 @@
 # RustBoxer
 
-A Linux multiboxing manager written in Rust: live window previews, hotkeys, profiles and opt-in input broadcasting.
+A Linux game agnostic multiboxing manager written in Rust: live window previews, hotkeys, profiles and opt-in input broadcasting. 
 
 RustBoxer is a fork of [EVE Preview Manager](https://github.com/h0lylag/EVE-Preview-Manager) by h0lylag.
 
@@ -34,7 +34,7 @@ Limitations:
 
 ## Requirements
 
-- X11, or XWayland for the windows being managed. Broadcasting has only been tested on a virtual X display.
+- X11, or XWayland for the windows being managed.
 - OpenGL, fontconfig, dbus, libxkbcommon, libxcb.
 - On native X11, previews may fight over stacking order or show offset images.
 
