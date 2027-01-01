@@ -6,3 +6,4 @@ target/
 dist/
 result
 build-dist.sh
+.patch

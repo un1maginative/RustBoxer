@@ -1,0 +1,369 @@
+diff --git a/README.md b/README.md
+index 5e0d7b3..438d019 100644
+--- a/README.md
++++ b/README.md
+@@ -22,7 +22,7 @@ Only use broadcasting in games whose rules allow it. It is off by default, and g
+ 3. Leave **Nested display** empty to send directly to the window, or enter a nested X display (for example `:1` under gamescope) to deliver with XTEST.
+ 4. Focus one of those clients and hold the control (default: mouse button 8).
+ 
+-Use **Rebind** on the same tab to change the hold control. It is global and saved in `~/.config/rustboxer/hold.conf`.
++Use **Rebind** on the **Hotkeys** tab to change the broadcast hotkey, and tick **Toggle** to switch broadcasting on and off with a press instead of holding. Both are global and saved in `~/.config/rustboxer/hold.conf`.
+ 
+ Limitations:
+ 
+diff --git a/src/config/profile.rs b/src/config/profile.rs
+index bc46ce5..ce754f9 100644
+--- a/src/config/profile.rs
++++ b/src/config/profile.rs
+@@ -144,6 +144,9 @@ pub struct CustomWindowRule {
+     pub override_render_preview: Option<bool>,
+     /// Specific hotkey to activate this source directly
+     pub hotkey: Option<crate::config::HotkeyBinding>,
++    /// Require the whole title to match, so similar names stay separate clients
++    #[serde(default)]
++    pub title_exact: bool,
+     /// Mirror input to and from this source while the hold control is down
+     #[serde(default)]
+     pub broadcast: bool,
+@@ -1051,6 +1054,7 @@ mod tests {
+             hotkey: None,
+             broadcast: false,
+             broadcast_display: None,
++            title_exact: false,
+         }
+     }
+ 
+diff --git a/src/daemon/broadcast.rs b/src/daemon/broadcast.rs
+index 636b1ac..de2b30a 100644
+--- a/src/daemon/broadcast.rs
++++ b/src/daemon/broadcast.rs
+@@ -48,13 +48,29 @@ fn hold_control() -> Control {
+         .unwrap_or((true, 8))
+ }
+ 
+-fn with_hold(text: &str, (button, code): Control) -> String {
++fn toggle_mode() -> bool {
++    std::fs::read_to_string(config_path())
++        .unwrap_or_default()
++        .lines()
++        .any(|l| l == "mode toggle")
++}
++
++fn save(key: &str, value: &str) -> std::io::Result<()> {
++    let path = config_path();
++    let text = std::fs::read_to_string(&path).unwrap_or_default();
++    if let Some(dir) = std::path::Path::new(&path).parent() {
++        std::fs::create_dir_all(dir)?;
++    }
++    std::fs::write(&path, with_line(&text, key, value))
++}
++
++fn with_line(text: &str, key: &str, value: &str) -> String {
+     let mut out: String = text
+         .lines()
+-        .filter(|l| !l.starts_with("hold "))
++        .filter(|l| l.split_whitespace().next() != Some(key))
+         .map(|l| format!("{l}\n"))
+         .collect();
+-    out += &format!("hold {} {code}\n", if button { "button" } else { "key" });
++    out += &format!("{key} {value}\n");
+     out
+ }
+ 
+@@ -87,12 +103,8 @@ fn capture_hold() -> Res<()> {
+             break ctl;
+         }
+     };
+-    let path = config_path();
+-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+-    if let Some(dir) = std::path::Path::new(&path).parent() {
+-        std::fs::create_dir_all(dir)?;
+-    }
+-    std::fs::write(&path, with_hold(&text, ctl))?;
++    let kind = if ctl.0 { "button" } else { "key" };
++    save("hold", &format!("{kind} {}", ctl.1))?;
+     Ok(())
+ }
+ 
+@@ -103,7 +115,7 @@ pub fn rebind_ui(ui: &mut egui::Ui) {
+     let (button, code) = hold_control();
+     ui.horizontal(|ui| {
+         ui.label(format!(
+-            "Broadcast hold: {} {code}",
++            "Input Broadcast: {} {code}",
+             if button { "mouse button" } else { "keycode" }
+         ));
+         let busy = CAPTURING.load(Ordering::SeqCst);
+@@ -124,6 +136,14 @@ pub fn rebind_ui(ui: &mut egui::Ui) {
+             });
+         }
+     });
++    let mut toggle = toggle_mode();
++    if ui
++        .checkbox(&mut toggle, "Toggle (press to start, press again to stop)")
++        .changed()
++        && let Err(e) = save("mode", if toggle { "toggle" } else { "hold" })
++    {
++        tracing::error!(error = %e, "Failed to save broadcast mode");
++    }
+ }
+ 
+ /// Only opted-in custom sources; blocklisted games are never targets
+@@ -346,11 +366,15 @@ fn run(targets: Targets) -> Res<()> {
+             live = false;
+             releases = held.drain().collect();
+         }
++        let toggle = toggle_mode();
+         if ctl == hold {
+-            live = down;
+-            if !down {
+-                releases.extend(held.drain());
+-            } // nothing stays stuck
++            // Toggle mode flips on press and ignores the release
++            if down || !toggle {
++                live = if toggle { !live } else { down };
++                if !live {
++                    releases.extend(held.drain()); // nothing stays stuck
++                }
++            }
+         } else if !down {
+             releases.extend(held.remove_entry(&ctl));
+         }
+@@ -420,7 +444,7 @@ mod tests {
+     #[test]
+     fn saving_hold_keeps_other_lines() {
+         assert_eq!(
+-            with_hold("hold button 8\nslot send :1\n", (false, 133)),
++            with_line("hold button 8\nslot send :1\n", "hold", "key 133"),
+             "slot send :1\nhold key 133\n"
+         );
+         assert!(bindable((true, 9)) && !bindable((true, 1)) && !bindable((true, 4)));
+@@ -445,6 +469,65 @@ mod tests {
+         std::fs::remove_file(config_path()).unwrap();
+     }
+ 
++    /// Needs a bare X server; writes to $HOME/.config
++    #[test]
++    #[ignore]
++    fn toggle_stays_on_until_pressed_again() {
++        let (c, n) = x11rb::connect(None).unwrap();
++        let root = c.setup().roots[n].root;
++        let [a, b] = [0, 200].map(|x| {
++            let w = c.generate_id().unwrap();
++            let aux = CreateWindowAux::new().event_mask(EventMask::KEY_PRESS);
++            c.create_window(
++                0,
++                w,
++                root,
++                x,
++                0,
++                100,
++                100,
++                0,
++                WindowClass::INPUT_OUTPUT,
++                0,
++                &aux,
++            )
++            .unwrap();
++            c.map_window(w).unwrap();
++            w
++        });
++        let net = atom(&c, "_NET_ACTIVE_WINDOW").unwrap();
++        c.change_property32(PropMode::REPLACE, root, net, AtomEnum::WINDOW, &[a])
++            .unwrap();
++        c.flush().unwrap();
++        save("mode", "toggle").unwrap();
++        let t = start();
++        *t.lock().unwrap() = vec![(a, None), (b, None)];
++        let tap = |press, release, code| {
++            for kind in [press, release] {
++                c.xtest_fake_input(kind, code, 0, root, 0, 0, 0)
++                    .unwrap()
++                    .check()
++                    .unwrap();
++                sleep(Duration::from_millis(100));
++            }
++        };
++        sleep(Duration::from_millis(300));
++        tap(BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, 8); // on
++        tap(KEY_PRESS_EVENT, KEY_RELEASE_EVENT, 11);
++        tap(BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, 8); // off
++        tap(KEY_PRESS_EVENT, KEY_RELEASE_EVENT, 12);
++        let mut got = vec![];
++        while let Some(e) = c.poll_for_event().unwrap() {
++            if let Event::KeyPress(k) = e
++                && k.response_type & 0x80 != 0
++            {
++                got.push((k.event == b, k.detail));
++            }
++        }
++        std::fs::remove_file(config_path()).unwrap();
++        assert_eq!(got, vec![(true, 11)]);
++    }
++
+     /// Needs a bare X server and no hold.conf (hold = button 8)
+     #[test]
+     #[ignore]
+diff --git a/src/daemon/handlers/window.rs b/src/daemon/handlers/window.rs
+index 5be2726..1db1044 100644
+--- a/src/daemon/handlers/window.rs
++++ b/src/daemon/handlers/window.rs
+@@ -628,26 +628,31 @@ pub fn handle_destroy_notify(ctx: &mut EventContext, event: DestroyNotifyEvent)
+ pub fn handle_identity_update(ctx: &mut EventContext, window: Window) -> Result<()> {
+     use crate::daemon::window_detection::identify_window;
+ 
+-    // Check if the window is already tracked
+-    if ctx.source_clients.contains_key(&window) {
+-        // Window is tracked. Check if it's a game window to handle character swaps/renames.
+-
+-        // Tracked, but not valid game window (likely Custom Source)
+-        // Implicitly ignore property updates for custom sources to prevent re-detection loops
+-    } else {
+-        // Window is NOT tracked. Verify and identify.
+-        if let Some(identity) = identify_window(
+-            ctx.app_ctx,
+-            window,
+-            ctx.session_state,
+-            &ctx.daemon_config.profile.custom_windows,
+-        )
+-        .context(format!(
+-            "Failed to identify window {} during property change",
+-            window
+-        ))? {
+-            process_detected_window(ctx, window, identity)?;
+-        }
++    let known = ctx.cycle_state.get_active_windows().get(&window).cloned();
++    let identity = identify_window(
++        ctx.app_ctx,
++        window,
++        ctx.session_state,
++        &ctx.daemon_config.profile.custom_windows,
++    )
++    .context(format!(
++        "Failed to identify window {} during property change",
++        window
++    ))?;
++
++    // Returning early when nothing changed also prevents re-detection loops
++    let current = identity.as_ref().map(|i| Some(i.source_identity()));
++    if known == current {
++        return Ok(());
++    }
++    if known.is_some() {
++        remove_from_group_drag(ctx, window);
++        ctx.cycle_state.remove_window(window);
++        ctx.session_state.remove_window(window);
++        ctx.source_clients.remove(&window);
++    }
++    if let Some(identity) = identity {
++        process_detected_window(ctx, window, identity)?;
+     }
+     Ok(())
+ }
+diff --git a/src/daemon/window_detection.rs b/src/daemon/window_detection.rs
+index 314253c..eb5c26f 100644
+--- a/src/daemon/window_detection.rs
++++ b/src/daemon/window_detection.rs
+@@ -215,7 +215,14 @@ pub fn identify_window(
+         let matches_title = rule
+             .title_pattern
+             .as_ref()
+-            .map(|p| wm_name.to_lowercase().contains(&p.to_lowercase()))
++            .map(|p| {
++                let (name, pattern) = (wm_name.to_lowercase(), p.to_lowercase());
++                if rule.title_exact {
++                    name == pattern
++                } else {
++                    name.contains(&pattern)
++                }
++            })
+             .unwrap_or(false);
+ 
+         let matches_class = rule
+diff --git a/src/manager/components/hotkey_settings.rs b/src/manager/components/hotkey_settings.rs
+index 18347f6..348c169 100644
+--- a/src/manager/components/hotkey_settings.rs
++++ b/src/manager/components/hotkey_settings.rs
+@@ -310,6 +310,8 @@ pub fn ui(ui: &mut egui::Ui, profile: &mut Profile, state: &mut HotkeySettingsSt
+             ui.set_min_width(ui.available_width());
+             ui.label(egui::RichText::new("Other Hotkeys").strong());
+             ui.add_space(ITEM_SPACING);
++            crate::daemon::broadcast::rebind_ui(ui);
++            ui.separator();
+ 
+             ui.add_enabled_ui(device_selected, |ui| {
+                  ui.label("Load Profile Hotkey:");
+diff --git a/src/manager/components/sources.rs b/src/manager/components/sources.rs
+index e51913c..03b14ec 100644
+--- a/src/manager/components/sources.rs
++++ b/src/manager/components/sources.rs
+@@ -54,6 +54,7 @@ impl Default for SourcesTab {
+                 hotkey: None,
+                 broadcast: false,
+                 broadcast_display: None,
++                title_exact: false,
+             },
+             running_apps: None,
+             selected_app_idx: None,
+@@ -72,9 +73,6 @@ impl SourcesTab {
+     ) -> bool {
+         let mut changed = false;
+ 
+-        crate::daemon::broadcast::rebind_ui(ui);
+-        ui.separator();
+-
+         ui.heading("Custom Sources");
+         ui.label("Add external applications to preview. Applications must run in X11 or XWayland mode to be detected.");
+         ui.label(
+@@ -411,7 +409,7 @@ impl SourcesTab {
+                                             ui.label("Input Broadcast:");
+                                             changed |= ui
+                                                 .checkbox(&mut rule.broadcast, "Enabled")
+-                                                .on_hover_text("Only for games whose rules allow input broadcasting.")
++                                                .on_hover_text("Only for games whose rules allow input broadcasting. Blocklisted games are ignored.")
+                                                 .changed();
+                                             let mut display = rule.broadcast_display.clone().unwrap_or_default();
+                                             ui.label("Nested display:");
+@@ -620,6 +618,9 @@ impl SourcesTab {
+ 
+                                     // Limit
+                                     ui.label("Limit:");
++                                    if ui.checkbox(&mut rule.title_exact, "Match whole title").changed() {
++                                        changed = true;
++                                    }
+                                     if ui.checkbox(&mut rule.limit, "Single Instance").changed() {
+                                         changed = true;
+                                     }
+@@ -705,9 +706,14 @@ impl SourcesTab {
+                                         .clicked()
+                                     {
+                                         // Auto-fill fields from selection
+-                                        self.new_rule.alias = app.class.clone();
++                                        // One client per window title; the class narrows the match
++                                        let titled = !app.title.is_empty();
++                                        self.new_rule.alias =
++                                            if titled { &app.title } else { &app.class }.clone();
+                                         self.new_rule.class_pattern = Some(app.class.clone());
+-                                        self.new_rule.title_pattern = None;
++                                        self.new_rule.title_pattern =
++                                            titled.then(|| app.title.clone());
++                                        self.new_rule.title_exact = titled;
+                                     }
+                                 }
+                             }
+@@ -776,6 +782,7 @@ impl SourcesTab {
+                     ui.end_row();
+ 
+                     ui.label("Limit:");
++                    ui.checkbox(&mut self.new_rule.title_exact, "Match the whole title");
+                     ui.checkbox(&mut self.new_rule.limit, "Limit to single instance")
+                         .on_hover_text(
+                             "If checked, only the first matching window will be previewed.",
+@@ -824,6 +831,7 @@ impl SourcesTab {
+                         self.new_rule.class_pattern = None;
+                         self.new_rule.title_pattern = None;
+                         self.new_rule.limit = false;
++                        self.new_rule.title_exact = false;
+                         self.new_rule.active_border_color = None;
+                         self.new_rule.inactive_border_color = None;
+                         self.new_rule.active_border_size = None;

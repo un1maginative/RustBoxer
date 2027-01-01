@@ -215,7 +215,14 @@ pub fn identify_window(
         let matches_title = rule
             .title_pattern
             .as_ref()
-            .map(|p| wm_name.to_lowercase().contains(&p.to_lowercase()))
+            .map(|p| {
+                let (name, pattern) = (wm_name.to_lowercase(), p.to_lowercase());
+                if rule.title_exact {
+                    name == pattern
+                } else {
+                    name.contains(&pattern)
+                }
+            })
             .unwrap_or(false);
 
         let matches_class = rule

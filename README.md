@@ -22,7 +22,7 @@ Only use broadcasting in games whose rules allow it. It is off by default, and g
 3. Leave **Nested display** empty to send directly to the window, or enter a nested X display (for example `:1` under gamescope) to deliver with XTEST.
 4. Focus one of those clients and hold the control (default: mouse button 8).
 
-Use **Rebind** on the same tab to change the hold control. It is global and saved in `~/.config/rustboxer/hold.conf`.
+Use **Rebind** on the **Hotkeys** tab to change the broadcast hotkey, and tick **Toggle** to switch broadcasting on and off with a press instead of holding. Both are global and saved in `~/.config/rustboxer/hold.conf`.
 
 Limitations:
 

@@ -48,13 +48,29 @@ fn hold_control() -> Control {
         .unwrap_or((true, 8))
 }
 
-fn with_hold(text: &str, (button, code): Control) -> String {
+fn toggle_mode() -> bool {
+    std::fs::read_to_string(config_path())
+        .unwrap_or_default()
+        .lines()
+        .any(|l| l == "mode toggle")
+}
+
+fn save(key: &str, value: &str) -> std::io::Result<()> {
+    let path = config_path();
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, with_line(&text, key, value))
+}
+
+fn with_line(text: &str, key: &str, value: &str) -> String {
     let mut out: String = text
         .lines()
-        .filter(|l| !l.starts_with("hold "))
+        .filter(|l| l.split_whitespace().next() != Some(key))
         .map(|l| format!("{l}\n"))
         .collect();
-    out += &format!("hold {} {code}\n", if button { "button" } else { "key" });
+    out += &format!("{key} {value}\n");
     out
 }
 
@@ -87,12 +103,8 @@ fn capture_hold() -> Res<()> {
             break ctl;
         }
     };
-    let path = config_path();
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    if let Some(dir) = std::path::Path::new(&path).parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&path, with_hold(&text, ctl))?;
+    let kind = if ctl.0 { "button" } else { "key" };
+    save("hold", &format!("{kind} {}", ctl.1))?;
     Ok(())
 }
 
@@ -103,7 +115,7 @@ pub fn rebind_ui(ui: &mut egui::Ui) {
     let (button, code) = hold_control();
     ui.horizontal(|ui| {
         ui.label(format!(
-            "Broadcast hold: {} {code}",
+            "Input Broadcast: {} {code}",
             if button { "mouse button" } else { "keycode" }
         ));
         let busy = CAPTURING.load(Ordering::SeqCst);
@@ -124,6 +136,14 @@ pub fn rebind_ui(ui: &mut egui::Ui) {
             });
         }
     });
+    let mut toggle = toggle_mode();
+    if ui
+        .checkbox(&mut toggle, "Toggle (press to start, press again to stop)")
+        .changed()
+        && let Err(e) = save("mode", if toggle { "toggle" } else { "hold" })
+    {
+        tracing::error!(error = %e, "Failed to save broadcast mode");
+    }
 }
 
 /// Only opted-in custom sources; blocklisted games are never targets
@@ -346,11 +366,15 @@ fn run(targets: Targets) -> Res<()> {
             live = false;
             releases = held.drain().collect();
         }
+        let toggle = toggle_mode();
         if ctl == hold {
-            live = down;
-            if !down {
-                releases.extend(held.drain());
-            } // nothing stays stuck
+            // Toggle mode flips on press and ignores the release
+            if down || !toggle {
+                live = if toggle { !live } else { down };
+                if !live {
+                    releases.extend(held.drain()); // nothing stays stuck
+                }
+            }
         } else if !down {
             releases.extend(held.remove_entry(&ctl));
         }
@@ -420,7 +444,7 @@ mod tests {
     #[test]
     fn saving_hold_keeps_other_lines() {
         assert_eq!(
-            with_hold("hold button 8\nslot send :1\n", (false, 133)),
+            with_line("hold button 8\nslot send :1\n", "hold", "key 133"),
             "slot send :1\nhold key 133\n"
         );
         assert!(bindable((true, 9)) && !bindable((true, 1)) && !bindable((true, 4)));
@@ -443,6 +467,65 @@ mod tests {
         t.join().unwrap();
         assert_eq!(hold_control(), (true, 9));
         std::fs::remove_file(config_path()).unwrap();
+    }
+
+    /// Needs a bare X server; writes to $HOME/.config
+    #[test]
+    #[ignore]
+    fn toggle_stays_on_until_pressed_again() {
+        let (c, n) = x11rb::connect(None).unwrap();
+        let root = c.setup().roots[n].root;
+        let [a, b] = [0, 200].map(|x| {
+            let w = c.generate_id().unwrap();
+            let aux = CreateWindowAux::new().event_mask(EventMask::KEY_PRESS);
+            c.create_window(
+                0,
+                w,
+                root,
+                x,
+                0,
+                100,
+                100,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                0,
+                &aux,
+            )
+            .unwrap();
+            c.map_window(w).unwrap();
+            w
+        });
+        let net = atom(&c, "_NET_ACTIVE_WINDOW").unwrap();
+        c.change_property32(PropMode::REPLACE, root, net, AtomEnum::WINDOW, &[a])
+            .unwrap();
+        c.flush().unwrap();
+        save("mode", "toggle").unwrap();
+        let t = start();
+        *t.lock().unwrap() = vec![(a, None), (b, None)];
+        let tap = |press, release, code| {
+            for kind in [press, release] {
+                c.xtest_fake_input(kind, code, 0, root, 0, 0, 0)
+                    .unwrap()
+                    .check()
+                    .unwrap();
+                sleep(Duration::from_millis(100));
+            }
+        };
+        sleep(Duration::from_millis(300));
+        tap(BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, 8); // on
+        tap(KEY_PRESS_EVENT, KEY_RELEASE_EVENT, 11);
+        tap(BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, 8); // off
+        tap(KEY_PRESS_EVENT, KEY_RELEASE_EVENT, 12);
+        let mut got = vec![];
+        while let Some(e) = c.poll_for_event().unwrap() {
+            if let Event::KeyPress(k) = e
+                && k.response_type & 0x80 != 0
+            {
+                got.push((k.event == b, k.detail));
+            }
+        }
+        std::fs::remove_file(config_path()).unwrap();
+        assert_eq!(got, vec![(true, 11)]);
     }
 
     /// Needs a bare X server and no hold.conf (hold = button 8)

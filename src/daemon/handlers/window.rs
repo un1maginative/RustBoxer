@@ -628,26 +628,31 @@ pub fn handle_destroy_notify(ctx: &mut EventContext, event: DestroyNotifyEvent) 
 pub fn handle_identity_update(ctx: &mut EventContext, window: Window) -> Result<()> {
     use crate::daemon::window_detection::identify_window;
 
-    // Check if the window is already tracked
-    if ctx.source_clients.contains_key(&window) {
-        // Window is tracked. Check if it's a game window to handle character swaps/renames.
+    let known = ctx.cycle_state.get_active_windows().get(&window).cloned();
+    let identity = identify_window(
+        ctx.app_ctx,
+        window,
+        ctx.session_state,
+        &ctx.daemon_config.profile.custom_windows,
+    )
+    .context(format!(
+        "Failed to identify window {} during property change",
+        window
+    ))?;
 
-        // Tracked, but not valid game window (likely Custom Source)
-        // Implicitly ignore property updates for custom sources to prevent re-detection loops
-    } else {
-        // Window is NOT tracked. Verify and identify.
-        if let Some(identity) = identify_window(
-            ctx.app_ctx,
-            window,
-            ctx.session_state,
-            &ctx.daemon_config.profile.custom_windows,
-        )
-        .context(format!(
-            "Failed to identify window {} during property change",
-            window
-        ))? {
-            process_detected_window(ctx, window, identity)?;
-        }
+    // Returning early when nothing changed also prevents re-detection loops
+    let current = identity.as_ref().map(|i| Some(i.source_identity()));
+    if known == current {
+        return Ok(());
+    }
+    if known.is_some() {
+        remove_from_group_drag(ctx, window);
+        ctx.cycle_state.remove_window(window);
+        ctx.session_state.remove_window(window);
+        ctx.source_clients.remove(&window);
+    }
+    if let Some(identity) = identity {
+        process_detected_window(ctx, window, identity)?;
     }
     Ok(())
 }

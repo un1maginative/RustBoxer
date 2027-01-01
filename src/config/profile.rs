@@ -144,6 +144,9 @@ pub struct CustomWindowRule {
     pub override_render_preview: Option<bool>,
     /// Specific hotkey to activate this source directly
     pub hotkey: Option<crate::config::HotkeyBinding>,
+    /// Require the whole title to match, so similar names stay separate clients
+    #[serde(default)]
+    pub title_exact: bool,
     /// Mirror input to and from this source while the hold control is down
     #[serde(default)]
     pub broadcast: bool,
@@ -1051,6 +1054,7 @@ mod tests {
             hotkey: None,
             broadcast: false,
             broadcast_display: None,
+            title_exact: false,
         }
     }
 

@@ -54,6 +54,7 @@ impl Default for SourcesTab {
                 hotkey: None,
                 broadcast: false,
                 broadcast_display: None,
+                title_exact: false,
             },
             running_apps: None,
             selected_app_idx: None,
@@ -71,9 +72,6 @@ impl SourcesTab {
         hotkey_state: &mut crate::manager::components::hotkey_settings::HotkeySettingsState,
     ) -> bool {
         let mut changed = false;
-
-        crate::daemon::broadcast::rebind_ui(ui);
-        ui.separator();
 
         ui.heading("Custom Sources");
         ui.label("Add external applications to preview. Applications must run in X11 or XWayland mode to be detected.");
@@ -411,7 +409,7 @@ impl SourcesTab {
                                             ui.label("Input Broadcast:");
                                             changed |= ui
                                                 .checkbox(&mut rule.broadcast, "Enabled")
-                                                .on_hover_text("Only for games whose rules allow input broadcasting.")
+                                                .on_hover_text("Only for games whose rules allow input broadcasting. Blocklisted games are ignored.")
                                                 .changed();
                                             let mut display = rule.broadcast_display.clone().unwrap_or_default();
                                             ui.label("Nested display:");
@@ -620,6 +618,9 @@ impl SourcesTab {
 
                                     // Limit
                                     ui.label("Limit:");
+                                    if ui.checkbox(&mut rule.title_exact, "Match whole title").changed() {
+                                        changed = true;
+                                    }
                                     if ui.checkbox(&mut rule.limit, "Single Instance").changed() {
                                         changed = true;
                                     }
@@ -705,9 +706,14 @@ impl SourcesTab {
                                         .clicked()
                                     {
                                         // Auto-fill fields from selection
-                                        self.new_rule.alias = app.class.clone();
+                                        // One client per window title; the class narrows the match
+                                        let titled = !app.title.is_empty();
+                                        self.new_rule.alias =
+                                            if titled { &app.title } else { &app.class }.clone();
                                         self.new_rule.class_pattern = Some(app.class.clone());
-                                        self.new_rule.title_pattern = None;
+                                        self.new_rule.title_pattern =
+                                            titled.then(|| app.title.clone());
+                                        self.new_rule.title_exact = titled;
                                     }
                                 }
                             }
@@ -776,6 +782,7 @@ impl SourcesTab {
                     ui.end_row();
 
                     ui.label("Limit:");
+                    ui.checkbox(&mut self.new_rule.title_exact, "Match the whole title");
                     ui.checkbox(&mut self.new_rule.limit, "Limit to single instance")
                         .on_hover_text(
                             "If checked, only the first matching window will be previewed.",
@@ -824,6 +831,7 @@ impl SourcesTab {
                         self.new_rule.class_pattern = None;
                         self.new_rule.title_pattern = None;
                         self.new_rule.limit = false;
+                        self.new_rule.title_exact = false;
                         self.new_rule.active_border_color = None;
                         self.new_rule.inactive_border_color = None;
                         self.new_rule.active_border_size = None;

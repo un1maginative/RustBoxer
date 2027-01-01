@@ -310,6 +310,8 @@ pub fn ui(ui: &mut egui::Ui, profile: &mut Profile, state: &mut HotkeySettingsSt
             ui.set_min_width(ui.available_width());
             ui.label(egui::RichText::new("Other Hotkeys").strong());
             ui.add_space(ITEM_SPACING);
+            crate::daemon::broadcast::rebind_ui(ui);
+            ui.separator();
 
             ui.add_enabled_ui(device_selected, |ui| {
                  ui.label("Load Profile Hotkey:");
