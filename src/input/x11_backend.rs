@@ -573,7 +573,7 @@ fn evdev_keycode_to_x11(evdev_code: u16) -> Option<Keycode> {
 
 #[cfg(test)]
 mod tests {
-    //! Run display regressions from `nix develop` on an isolated Xvfb server:
+    //! Run display regressions on an isolated Xvfb server:
     //!
     //! ```sh
     //! cargo test --locked --all-features --no-run

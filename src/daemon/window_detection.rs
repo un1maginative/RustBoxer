@@ -762,7 +762,7 @@ mod tests {
     //! The Fontdue text-alpha regression requires DejaVu Sans to be installed and
     //! visible to fontconfig; it fails rather than silently using the X11 fallback.
     //!
-    //! From the repository root, enter `nix develop`, then run:
+    //! From the repository root, run:
     //!
     //! ```sh
     //! cargo test --locked --all-features --no-run
